@@ -3,3 +3,8 @@ frontend/node_modules
 
 target/
 *.jar
+backend/venv/
+venv/
+.env/
+__pycache__/
+*.pyc
