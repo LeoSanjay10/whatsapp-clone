@@ -1,12 +1,18 @@
-// [COMPLETE] Small formatting helpers used across the UI.
+// Normalize bare ISO strings (no timezone) to UTC before parsing.
+// FastAPI/Pydantic serializes naive datetimes without 'Z'; JS interprets them
+// as local time without it, which causes wrong times for REST-fetched messages.
+function toUtc(iso) {
+  if (!iso) return ''
+  return /Z$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : iso + 'Z'
+}
+
 export function formatTime(iso) {
   if (!iso) return ''
-  const d = new Date(iso)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(toUtc(iso)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
 export function formatDateDivider(iso) {
-  const d = new Date(iso)
+  const d = new Date(toUtc(iso))
   const today = new Date()
   const yesterday = new Date(); yesterday.setDate(today.getDate() - 1)
   if (d.toDateString() === today.toDateString()) return 'Today'

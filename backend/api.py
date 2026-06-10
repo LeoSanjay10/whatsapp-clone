@@ -11,17 +11,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from jose import JWTError, jwt
 import bcrypt
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.broker import broker
 from backend.db import AsyncSessionLocal
-from backend.models import (Conversation, ConversationParticipant, Message, RefreshToken,
-                    User)
-from backend.schemas import (AuthResponse, ConversationDto, LoginRequest, MessageDto,
-                     RegisterRequest, RefreshRequest, LogoutRequest, TokenResponse,
-                     UserDto)
+from backend.models import (Conversation, ConversationParticipant, Group,
+                             Message, RefreshToken, User)
+from backend.schemas import (AuthResponse, ConversationDto, LoginRequest,
+                             MessageDto, RegisterRequest, RefreshRequest,
+                             LogoutRequest, TokenResponse, UpdateProfileRequest,
+                             UserDto)
 
 JWT_SECRET = os.getenv('JWT_SECRET', 'change-me-to-a-long-random-base64-secret')
 ACCESS_TOKEN_TTL_MS = int(os.getenv('ACCESS_TOKEN_TTL_MS', '900000'))
@@ -33,6 +33,8 @@ VOICE_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'voice'
 VOICE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 MEDIA_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'media'
 MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+AVATAR_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'avatars'
+AVATAR_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI()
 app.add_middleware(
@@ -127,18 +129,35 @@ def conversation_to_dto(
     participant: ConversationParticipant,
     other_user: Optional[User],
     last_message: Optional[Message],
+    group: Optional[Group] = None,
+    members: Optional[List[User]] = None,
 ) -> ConversationDto:
+    if conversation.type == 'group' and group:
+        title = group.name
+        avatar_url = group.avatar
+        group_desc = group.description
+        online = False
+        last_seen = None
+    else:
+        title = other_user.username if other_user else 'Unknown'
+        avatar_url = other_user.profile_picture if other_user else None
+        group_desc = None
+        online = other_user.online_status if other_user else False
+        last_seen = other_user.last_seen if other_user else None
+
     return ConversationDto(
         id=conversation.id,
         type=conversation.type,
-        title=other_user.username if other_user else ('Group' if conversation.type == 'group' else 'Unknown'),
-        avatar=other_user.profile_picture if other_user else None,
-        online=other_user.online_status if other_user else False,
-        lastSeen=other_user.last_seen if other_user else None,
+        title=title,
+        avatar=avatar_url,
+        online=online,
+        lastSeen=last_seen,
         lastMessage=message_to_dto(last_message) if last_message else None,
         unreadCount=participant.unread_count,
         pinned=participant.pinned,
         otherUser=user_to_dto(other_user) if other_user else None,
+        members=[user_to_dto(m) for m in members] if members is not None else None,
+        groupDescription=group_desc,
     )
 
 
@@ -238,6 +257,27 @@ async def me(current_user: User = Depends(get_current_user)) -> UserDto:
     return user_to_dto(current_user)
 
 
+@app.patch('/api/auth/me', response_model=UserDto)
+async def update_profile(
+    body: UpdateProfileRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserDto:
+    if body.about is not None:
+        current_user.about = body.about
+    if body.username is not None:
+        clash = await db.execute(
+            select(User).where(User.username == body.username, User.id != current_user.id)
+        )
+        if clash.scalars().first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail='Username already taken')
+        current_user.username = body.username
+    await db.commit()
+    await db.refresh(current_user)
+    return user_to_dto(current_user)
+
+
 # ---------------------------------------------------------------------------
 # Users
 # ---------------------------------------------------------------------------
@@ -323,6 +363,9 @@ async def list_conversations(current_user: User = Depends(get_current_user), db:
 
     for participant in participants:
         conversation = participant.conversation
+        group: Optional[Group] = None
+        members: Optional[List[User]] = None
+
         if conversation.type == 'direct':
             result2 = await db.execute(
                 select(ConversationParticipant)
@@ -336,8 +379,21 @@ async def list_conversations(current_user: User = Depends(get_current_user), db:
             other_user = other_participant.user if other_participant else None
         else:
             other_user = None
+            if conversation.group_id:
+                group = await db.get(Group, conversation.group_id)
+                if group:
+                    mp_result = await db.execute(
+                        select(ConversationParticipant)
+                        .where(ConversationParticipant.conversation_id == conversation.id)
+                        .options(selectinload(ConversationParticipant.user))
+                    )
+                    members = [p.user for p in mp_result.scalars().all() if p.user]
+
         last_message = await load_last_message(db, conversation.id)
-        conversations.append(conversation_to_dto(conversation, participant, other_user, last_message))
+        conversations.append(conversation_to_dto(
+            conversation, participant, other_user, last_message,
+            group=group, members=members,
+        ))
 
     conversations.sort(key=lambda c: c.lastMessage.createdAt if c.lastMessage else datetime.fromtimestamp(0), reverse=True)
     return conversations
@@ -530,37 +586,85 @@ async def react_message(message_id: uuid.UUID) -> JSONResponse:
 
 
 # ---------------------------------------------------------------------------
-# Groups (scaffold — implement in a later phase)
+# Groups
 # ---------------------------------------------------------------------------
 
-@app.post('/api/groups', status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def create_group(body: Dict[str, Any], current_user: User = Depends(get_current_user)) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Group management is not implemented yet'})
+@app.post('/api/groups', response_model=ConversationDto, status_code=status.HTTP_201_CREATED)
+async def create_group(
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConversationDto:
+    name = (body.get('name') or '').strip()
+    if not name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Group name is required')
+    description = (body.get('description') or '').strip() or None
+    raw_ids = body.get('memberIds') or []
+
+    group = Group(name=name, description=description)
+    db.add(group)
+    await db.flush()
+
+    conversation = Conversation(type='group', group_id=group.id)
+    db.add(conversation)
+    await db.flush()
+
+    member_uuids: List[uuid.UUID] = []
+    for mid in raw_ids:
+        try:
+            uid = uuid.UUID(str(mid))
+            if uid != current_user.id and uid not in member_uuids:
+                member_uuids.append(uid)
+        except (ValueError, AttributeError):
+            pass
+
+    db.add(ConversationParticipant(
+        conversation_id=conversation.id, user_id=current_user.id, role='admin',
+    ))
+    for uid in member_uuids:
+        db.add(ConversationParticipant(
+            conversation_id=conversation.id, user_id=uid, role='member',
+        ))
+
+    await db.commit()
+    await db.refresh(conversation)
+    await db.refresh(group)
+
+    mp_result = await db.execute(
+        select(ConversationParticipant)
+        .where(ConversationParticipant.conversation_id == conversation.id)
+        .options(selectinload(ConversationParticipant.user))
+    )
+    members = [p.user for p in mp_result.scalars().all() if p.user]
+
+    my_participant = await load_conversation_participant(db, conversation.id, current_user.id)
+    return conversation_to_dto(conversation, my_participant, None, None,
+                               group=group, members=members)
 
 
-@app.get('/api/groups/{group_id}', status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def get_group(group_id: uuid.UUID) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Group management is not implemented yet'})
+@app.get('/api/groups/{group_id}')
+async def get_group(group_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> JSONResponse:
+    group = await db.get(Group, group_id)
+    if group is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Group not found')
+    return JSONResponse(content={
+        'id': str(group.id),
+        'name': group.name,
+        'description': group.description,
+        'avatar': group.avatar,
+    })
 
 
 @app.post('/api/groups/{group_id}/members', status_code=status.HTTP_501_NOT_IMPLEMENTED)
 async def add_group_members(group_id: uuid.UUID, body: Dict[str, Any], current_user: User = Depends(get_current_user)) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Group management is not implemented yet'})
+                        content={'message': 'Not implemented'})
 
 
 @app.delete('/api/groups/{group_id}/members/{user_id}', status_code=status.HTTP_501_NOT_IMPLEMENTED)
 async def remove_group_member(group_id: uuid.UUID, user_id: uuid.UUID, current_user: User = Depends(get_current_user)) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Group management is not implemented yet'})
-
-
-@app.post('/api/groups/{group_id}/members/{user_id}/promote', status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def promote_group_member(group_id: uuid.UUID, user_id: uuid.UUID, current_user: User = Depends(get_current_user)) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Group management is not implemented yet'})
+                        content={'message': 'Not implemented'})
 
 
 # ---------------------------------------------------------------------------
@@ -569,6 +673,7 @@ async def promote_group_member(group_id: uuid.UUID, user_id: uuid.UUID, current_
 
 _ALLOWED_AUDIO_EXTS = {'.webm', '.ogg', '.mp4', '.m4a', '.wav', '.mp3'}
 _ALLOWED_MEDIA_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.mp4', '.mov', '.avi', '.mkv', '.webm'}
+_ALLOWED_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
 _VIDEO_EXTS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
 
 
@@ -587,7 +692,6 @@ async def upload_voice(
 
 @app.get('/api/uploads/voice/{filename}')
 async def serve_voice(filename: str) -> FileResponse:
-    # Reject any path traversal attempt
     if '/' in filename or '\\' in filename or '..' in filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
     path = VOICE_UPLOAD_DIR / filename
@@ -623,6 +727,41 @@ async def serve_media(filename: str) -> FileResponse:
     if '/' in filename or '\\' in filename or '..' in filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
     path = MEDIA_UPLOAD_DIR / filename
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found')
+    return FileResponse(str(path))
+
+
+# ---------------------------------------------------------------------------
+# Avatar uploads
+# ---------------------------------------------------------------------------
+
+@app.post('/api/uploads/avatar')
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, str]:
+    ext = Path(file.filename or '').suffix.lower()
+    if ext not in _ALLOWED_IMAGE_EXTS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Unsupported file type')
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail='File too large (max 5 MB)')
+    filename = f'{uuid.uuid4()}{ext}'
+    dest = AVATAR_UPLOAD_DIR / filename
+    dest.write_bytes(content)
+    url = f'/api/uploads/avatars/{filename}'
+    current_user.profile_picture = url
+    await db.commit()
+    return {'url': url}
+
+
+@app.get('/api/uploads/avatars/{filename}')
+async def serve_avatar(filename: str) -> FileResponse:
+    if '/' in filename or '\\' in filename or '..' in filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
+    path = AVATAR_UPLOAD_DIR / filename
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found')
     return FileResponse(str(path))

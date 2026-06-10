@@ -1,18 +1,27 @@
 import { useState } from 'react'
 import Avatar from '../common/Avatar'
-import { ChatIcon, MenuIcon } from '../common/Icons'
+import { ChatIcon, GroupAddIcon, MenuIcon } from '../common/Icons'
 import { useAuth } from '../../hooks/useAuth'
 import NewChatModal from '../modals/NewChatModal'
+import NewGroupModal from '../modals/NewGroupModal'
 
-export default function SidebarHeader() {
+export default function SidebarHeader({ onProfileOpen }) {
   const { user, logout } = useAuth()
   const [showNewChat, setShowNewChat] = useState(false)
+  const [showNewGroup, setShowNewGroup] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
 
   return (
     <>
       <header className="h-[60px] px-4 flex items-center justify-between bg-wa-panel-header">
-        <Avatar name={user?.username || 'Me'} src={user?.profilePicture} size={40} />
+        <button
+          onClick={onProfileOpen}
+          className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-wa-green"
+          title="Profile"
+        >
+          <Avatar name={user?.username || 'Me'} src={user?.profilePicture} size={40} />
+        </button>
+
         <div className="flex items-center gap-2 text-wa-text-secondary">
           <button
             onClick={() => setShowNewChat(true)}
@@ -20,6 +29,13 @@ export default function SidebarHeader() {
             title="New chat"
           >
             <ChatIcon width={22} height={22} />
+          </button>
+          <button
+            onClick={() => setShowNewGroup(true)}
+            className="p-2 rounded-full hover:bg-wa-hover"
+            title="New group"
+          >
+            <GroupAddIcon width={22} height={22} />
           </button>
           <div className="relative">
             <button
@@ -44,6 +60,7 @@ export default function SidebarHeader() {
       </header>
 
       {showNewChat && <NewChatModal onClose={() => setShowNewChat(false)} />}
+      {showNewGroup && <NewGroupModal onClose={() => setShowNewGroup(false)} />}
     </>
   )
 }

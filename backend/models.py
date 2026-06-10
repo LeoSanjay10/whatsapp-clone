@@ -81,6 +81,8 @@ class Group(Base):
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     name = Column(String(255), nullable=False)
+    description = Column(String(500), nullable=True)
+    avatar = Column(String(512), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     conversations = relationship('Conversation', back_populates='group', cascade='all, delete-orphan')

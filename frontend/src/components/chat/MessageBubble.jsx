@@ -1,6 +1,3 @@
-// [COMPLETE] Single message bubble. Distinguishes outgoing ('me') vs incoming,
-// renders timestamp, status ticks, optional sender name (groups), reactions,
-// and delegates voice messages to VoiceMessage.
 import { useSelector } from 'react-redux'
 import { CheckIcon, CheckDoubleIcon } from '../common/Icons'
 import VoiceMessage from '../voice/VoiceMessage'
@@ -14,7 +11,18 @@ function StatusTick({ status }) {
   return null
 }
 
-export default function MessageBubble({ message, isGroup }) {
+function HighlightedText({ text = '', query = '' }) {
+  if (!query.trim()) return text
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return parts.map((part, i) =>
+    part.toLowerCase() === query.toLowerCase()
+      ? <mark key={i} className="bg-yellow-400/80 text-black rounded-sm px-0.5">{part}</mark>
+      : part
+  )
+}
+
+export default function MessageBubble({ message, isGroup, searchQuery = '' }) {
   const myId = useSelector((s) => s.auth.user?.id)
   const mine = String(message.senderId) === String(myId)
 
@@ -35,7 +43,7 @@ export default function MessageBubble({ message, isGroup }) {
           <MediaMessage message={message} />
         ) : (
           <span className="text-[14.2px] text-wa-text whitespace-pre-wrap break-words">
-            {message.content}
+            <HighlightedText text={message.content || ''} query={searchQuery} />
           </span>
         )}
 

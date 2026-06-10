@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import ChatHeader from './ChatHeader'
 import MessageContainer from './MessageContainer'
 import MessageInput from './MessageInput'
+import GroupInfoPanel from '../group/GroupInfoPanel'
 import {
   fetchMessages,
   addOptimisticMessage,
@@ -41,12 +42,31 @@ export default function ChatArea({ conversation, onBack }) {
     return Object.keys(typingMap).some((uid) => uid !== String(me?.id))
   })
 
+  const [searchActive, setSearchActive] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showGroupInfo, setShowGroupInfo] = useState(false)
+
+  // Reset search and panel when switching conversations
+  useEffect(() => {
+    setSearchActive(false)
+    setSearchQuery('')
+    setShowGroupInfo(false)
+  }, [conversation?.id])
+
   useEffect(() => {
     if (!conversation?.id) return
     dispatch(fetchMessages({ conversationId: conversation.id }))
     chatService.markRead(conversation.id).catch(() => {})
     dispatch(markConversationRead(conversation.id))
   }, [conversation?.id, dispatch])
+
+  const filteredMessages = useMemo(() => {
+    if (!searchActive || !searchQuery.trim()) return messages
+    const q = searchQuery.toLowerCase()
+    return messages.filter(
+      (m) => typeof m.content === 'string' && m.content.toLowerCase().includes(q)
+    )
+  }, [messages, searchActive, searchQuery])
 
   if (!conversation) return <EmptyState />
 
@@ -73,10 +93,34 @@ export default function ChatArea({ conversation, onBack }) {
   }
 
   return (
-    <div className="flex flex-col h-full">
-      <ChatHeader conversation={conversation} onBack={onBack} />
-      <MessageContainer messages={messages} isGroup={conversation.type === 'group'} typing={typing} />
-      <MessageInput onSend={handleSend} conversationId={conversation.id} />
+    <div className="flex h-full">
+      {/* Chat column */}
+      <div className="flex flex-col flex-1 min-w-0">
+        <ChatHeader
+          conversation={conversation}
+          onBack={onBack}
+          searchActive={searchActive}
+          searchQuery={searchQuery}
+          onSearchToggle={() => { setSearchActive((v) => !v); setSearchQuery('') }}
+          onSearchChange={setSearchQuery}
+          onGroupInfo={() => setShowGroupInfo((v) => !v)}
+        />
+        <MessageContainer
+          messages={filteredMessages}
+          isGroup={conversation.type === 'group'}
+          typing={typing}
+          searchQuery={searchActive ? searchQuery : ''}
+        />
+        <MessageInput onSend={handleSend} conversationId={conversation.id} />
+      </div>
+
+      {/* Group info side panel */}
+      {showGroupInfo && conversation.type === 'group' && (
+        <GroupInfoPanel
+          conversation={conversation}
+          onClose={() => setShowGroupInfo(false)}
+        />
+      )}
     </div>
   )
 }

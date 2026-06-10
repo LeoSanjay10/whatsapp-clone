@@ -1,5 +1,5 @@
 import os
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.orm import declarative_base
 
@@ -28,3 +28,13 @@ if DATABASE_URL.startswith('sqlite'):
 async def init_db() -> None:
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        # Migrate existing SQLite databases to add new columns (idempotent).
+        if DATABASE_URL.startswith('sqlite'):
+            for stmt in [
+                'ALTER TABLE groups ADD COLUMN description TEXT',
+                'ALTER TABLE groups ADD COLUMN avatar VARCHAR(512)',
+            ]:
+                try:
+                    await connection.execute(text(stmt))
+                except Exception:
+                    pass  # column already exists

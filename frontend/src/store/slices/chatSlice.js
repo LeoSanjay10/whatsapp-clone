@@ -19,6 +19,12 @@ export const startDirectChat = createAsyncThunk(
   async ({ userId }) => chatService.createDirect(userId)
 )
 
+export const createGroupConversation = createAsyncThunk(
+  'chat/createGroupConversation',
+  async ({ name, description, memberIds }) =>
+    chatService.createGroup({ name, description, memberIds })
+)
+
 const chatSlice = createSlice({
   name: 'chat',
   initialState: {
@@ -115,6 +121,12 @@ const chatSlice = createSlice({
         state.messagesLoading[meta.arg.conversationId] = false
       })
       .addCase(startDirectChat.fulfilled, (state, { payload }) => {
+        if (!state.conversations.some(c => c.id === payload.id)) {
+          state.conversations.unshift(payload)
+        }
+        state.activeConversationId = payload.id
+      })
+      .addCase(createGroupConversation.fulfilled, (state, { payload }) => {
         if (!state.conversations.some(c => c.id === payload.id)) {
           state.conversations.unshift(payload)
         }

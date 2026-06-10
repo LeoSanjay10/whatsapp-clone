@@ -23,6 +23,11 @@ class LogoutRequest(BaseModel):
     refreshToken: str
 
 
+class UpdateProfileRequest(BaseModel):
+    about: Optional[str] = Field(default=None, max_length=139)
+    username: Optional[str] = Field(default=None, min_length=3, max_length=50)
+
+
 class UserDto(BaseModel):
     id: UUID
     username: str
@@ -66,6 +71,8 @@ class ConversationDto(BaseModel):
     unreadCount: int
     pinned: bool
     otherUser: Optional[UserDto] = None
+    members: Optional[List[UserDto]] = None
+    groupDescription: Optional[str] = None
 
     model_config = {
         'from_attributes': True,

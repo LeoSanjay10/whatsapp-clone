@@ -1,14 +1,18 @@
-// [COMPLETE] Scrollable message list with day dividers. Auto-scrolls to bottom.
 import { useEffect, useRef } from 'react'
 import MessageBubble from './MessageBubble'
 import TypingIndicator from './TypingIndicator'
 import { formatDateDivider } from '../../utils/format'
 
+function toUtcIso(iso) {
+  if (!iso) return iso
+  return /Z$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : iso + 'Z'
+}
+
 function groupByDay(messages) {
   const groups = []
   let currentKey = null
   for (const m of messages) {
-    const key = new Date(m.createdAt).toDateString()
+    const key = new Date(toUtcIso(m.createdAt)).toDateString()
     if (key !== currentKey) {
       groups.push({ key, label: formatDateDivider(m.createdAt), items: [] })
       currentKey = key
@@ -18,7 +22,7 @@ function groupByDay(messages) {
   return groups
 }
 
-export default function MessageContainer({ messages = [], isGroup, typing = false }) {
+export default function MessageContainer({ messages = [], isGroup, typing = false, searchQuery = '' }) {
   const endRef = useRef(null)
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length, typing])
 
@@ -34,7 +38,7 @@ export default function MessageContainer({ messages = [], isGroup, typing = fals
             </span>
           </div>
           {day.items.map((m) => (
-            <MessageBubble key={m.id} message={m} isGroup={isGroup} />
+            <MessageBubble key={m.id} message={m} isGroup={isGroup} searchQuery={searchQuery} />
           ))}
         </div>
       ))}

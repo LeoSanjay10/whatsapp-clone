@@ -22,4 +22,11 @@ export const chatService = {
     form.append('file', file, file.name)
     return client.post('/uploads/media', form).then((r) => r.data)
   },
+  uploadAvatar: (file) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return client.post('/uploads/avatar', form).then((r) => r.data)
+  },
+  updateProfile: (body) => client.patch('/auth/me', body).then((r) => r.data),
+  createGroup: (body) => client.post('/groups', body).then((r) => r.data),
 }
