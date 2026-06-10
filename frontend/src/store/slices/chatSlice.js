@@ -1,0 +1,132 @@
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
+import { chatService } from '../../services/chatService'
+
+export const fetchConversations = createAsyncThunk(
+  'chat/fetchConversations',
+  async () => chatService.listConversations()
+)
+
+export const fetchMessages = createAsyncThunk(
+  'chat/fetchMessages',
+  async ({ conversationId }) => {
+    const msgs = await chatService.getMessages(conversationId)
+    return { conversationId, messages: msgs }
+  }
+)
+
+export const startDirectChat = createAsyncThunk(
+  'chat/startDirectChat',
+  async ({ userId }) => chatService.createDirect(userId)
+)
+
+const chatSlice = createSlice({
+  name: 'chat',
+  initialState: {
+    conversations: [],
+    conversationsLoaded: false,
+    messagesById: {},      // { [conversationId]: MessageDto[] }
+    messagesLoading: {},   // { [conversationId]: boolean }
+    activeConversationId: null,
+    replyingTo: null,
+  },
+  reducers: {
+    openConversation(state, { payload }) {
+      state.activeConversationId = payload
+    },
+    setReplyingTo(state, { payload }) { state.replyingTo = payload },
+    clearReply(state) { state.replyingTo = null },
+
+    // Optimistic message shown immediately in UI
+    addOptimisticMessage(state, { payload }) {
+      const key = String(payload.conversationId)
+      if (!state.messagesById[key]) state.messagesById[key] = []
+      state.messagesById[key].push(payload)
+    },
+
+    // REST response confirmed — replace optimistic by tempId, or add if not present
+    confirmMessage(state, { payload }) {
+      const key = String(payload.conversationId)
+      const msgs = state.messagesById[key]
+      if (msgs) {
+        const byTempId = payload.tempId
+          ? msgs.findIndex(m => m.tempId === payload.tempId || m.id === payload.tempId)
+          : -1
+        const byRealId = msgs.findIndex(m => m.id === payload.id)
+        if (byTempId !== -1) {
+          msgs[byTempId] = payload
+        } else if (byRealId === -1) {
+          msgs.push(payload)
+        }
+      }
+      const ci = state.conversations.findIndex(c => String(c.id) === key)
+      if (ci !== -1) state.conversations[ci].lastMessage = payload
+    },
+
+    // Incoming WebSocket message from any participant
+    receiveMessage(state, { payload }) {
+      const key = String(payload.conversationId)
+      const msgs = state.messagesById[key]
+      if (msgs) {
+        // Replace optimistic if tempId matches, otherwise add if not duplicate
+        const byTempId = payload.tempId
+          ? msgs.findIndex(m => m.tempId === payload.tempId)
+          : -1
+        if (byTempId !== -1) {
+          msgs[byTempId] = payload
+        } else if (!msgs.some(m => m.id === payload.id)) {
+          msgs.push(payload)
+        }
+      }
+      // Update sidebar last message + unread badge
+      const ci = state.conversations.findIndex(c => String(c.id) === key)
+      if (ci !== -1) {
+        state.conversations[ci].lastMessage = payload
+        if (String(state.activeConversationId) !== key) {
+          state.conversations[ci].unreadCount = (state.conversations[ci].unreadCount || 0) + 1
+        }
+      }
+    },
+
+    markConversationRead(state, { payload: conversationId }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].unreadCount = 0
+    },
+
+    prependConversation(state, { payload }) {
+      if (!state.conversations.some(c => c.id === payload.id)) {
+        state.conversations.unshift(payload)
+      }
+    },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchConversations.fulfilled, (state, { payload }) => {
+        state.conversations = payload
+        state.conversationsLoaded = true
+      })
+      .addCase(fetchMessages.pending, (state, { meta }) => {
+        state.messagesLoading[meta.arg.conversationId] = true
+      })
+      .addCase(fetchMessages.fulfilled, (state, { payload }) => {
+        state.messagesById[payload.conversationId] = payload.messages
+        state.messagesLoading[payload.conversationId] = false
+      })
+      .addCase(fetchMessages.rejected, (state, { meta }) => {
+        state.messagesLoading[meta.arg.conversationId] = false
+      })
+      .addCase(startDirectChat.fulfilled, (state, { payload }) => {
+        if (!state.conversations.some(c => c.id === payload.id)) {
+          state.conversations.unshift(payload)
+        }
+        state.activeConversationId = payload.id
+      })
+  },
+})
+
+export const {
+  openConversation, setReplyingTo, clearReply,
+  addOptimisticMessage, confirmMessage, receiveMessage,
+  markConversationRead, prependConversation,
+} = chatSlice.actions
+
+export default chatSlice.reducer

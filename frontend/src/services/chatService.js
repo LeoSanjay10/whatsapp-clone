@@ -1,0 +1,14 @@
+import client from '../api/client'
+
+export const chatService = {
+  listConversations: () => client.get('/conversations').then((r) => r.data),
+  createDirect: (userId) => client.post('/conversations/direct', { userId }).then((r) => r.data),
+  getMessages: (id, before, limit = 30) =>
+    client.get(`/conversations/${id}/messages`, { params: { before, limit } }).then((r) => r.data),
+  sendMessage: (id, body) => client.post(`/conversations/${id}/messages`, body).then((r) => r.data),
+  markRead: (id) => client.post(`/conversations/${id}/read`),
+  react: (messageId, emoji) => client.post(`/messages/${messageId}/reactions`, { emoji }).then((r) => r.data),
+  editMessage: (messageId, content) => client.patch(`/messages/${messageId}`, { content }).then((r) => r.data),
+  deleteMessage: (messageId, scope = 'me') => client.delete(`/messages/${messageId}`, { params: { scope } }),
+  searchUsers: (q) => client.get('/users/search', { params: { q } }).then((r) => r.data),
+}

@@ -1,0 +1,82 @@
+import { useEffect } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
+import ChatHeader from './ChatHeader'
+import MessageContainer from './MessageContainer'
+import MessageInput from './MessageInput'
+import {
+  fetchMessages,
+  addOptimisticMessage,
+  confirmMessage,
+  markConversationRead,
+} from '../../store/slices/chatSlice'
+import { chatService } from '../../services/chatService'
+
+function EmptyState() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center text-center bg-wa-panel border-b-[6px] border-wa-green">
+      <svg viewBox="0 0 303 172" width="320" className="opacity-90 mb-8" fill="none">
+        <circle cx="151" cy="86" r="80" fill="#222e35" />
+        <rect x="116" y="46" width="70" height="92" rx="10" fill="#364147" />
+        <rect x="126" y="60" width="50" height="6" rx="3" fill="#54656f" />
+        <rect x="126" y="74" width="40" height="6" rx="3" fill="#54656f" />
+        <circle cx="151" cy="112" r="12" fill="#00a884" />
+      </svg>
+      <h1 className="text-[32px] font-light text-wa-text">WhatsApp Clone</h1>
+      <p className="text-sm text-wa-text-secondary mt-3 max-w-md px-4">
+        Select a chat or start a new conversation using the icon in the top left.
+      </p>
+    </div>
+  )
+}
+
+export default function ChatArea({ conversation, onBack }) {
+  const dispatch = useDispatch()
+  const me = useSelector((s) => s.auth.user)
+  const messages = useSelector((s) =>
+    conversation ? (s.chat.messagesById[conversation.id] || []) : []
+  )
+  const typing = useSelector((s) => {
+    if (!conversation) return false
+    const typingMap = s.presence.typing[conversation.id] || {}
+    return Object.keys(typingMap).some((uid) => uid !== String(me?.id))
+  })
+
+  useEffect(() => {
+    if (!conversation?.id) return
+    dispatch(fetchMessages({ conversationId: conversation.id }))
+    chatService.markRead(conversation.id).catch(() => {})
+    dispatch(markConversationRead(conversation.id))
+  }, [conversation?.id, dispatch])
+
+  if (!conversation) return <EmptyState />
+
+  const handleSend = async (msg) => {
+    const tempId = `temp-${Date.now()}`
+    dispatch(addOptimisticMessage({
+      id: tempId,
+      tempId,
+      conversationId: conversation.id,
+      senderId: me?.id,
+      senderName: me?.username,
+      content: msg.content,
+      type: msg.type || 'text',
+      status: 'sent',
+      createdAt: new Date().toISOString(),
+    }))
+
+    try {
+      const confirmed = await chatService.sendMessage(conversation.id, { ...msg, tempId })
+      dispatch(confirmMessage({ ...confirmed, conversationId: conversation.id, tempId }))
+    } catch (err) {
+      console.error('Send failed', err)
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      <ChatHeader conversation={conversation} onBack={onBack} />
+      <MessageContainer messages={messages} isGroup={conversation.type === 'group'} typing={typing} />
+      <MessageInput onSend={handleSend} conversationId={conversation.id} />
+    </div>
+  )
+}

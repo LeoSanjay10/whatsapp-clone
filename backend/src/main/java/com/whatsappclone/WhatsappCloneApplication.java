@@ -1,0 +1,12 @@
+package com.whatsappclone;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+// [COMPLETE] Application entry point.
+@SpringBootApplication
+public class WhatsappCloneApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(WhatsappCloneApplication.class, args);
+    }
+}

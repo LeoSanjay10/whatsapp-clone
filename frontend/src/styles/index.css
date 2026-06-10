@@ -1,0 +1,26 @@
+/* [COMPLETE] Tailwind entry + WhatsApp-Web base styling. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+html, body, #root { height: 100%; margin: 0; }
+body {
+  @apply bg-wa-panel text-wa-text font-sans antialiased;
+}
+
+/* WhatsApp chat wallpaper (subtle doodle background on the chat pane) */
+.wa-chat-bg {
+  background-color: #0b141a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40v40H0z' fill='%230b141a'/%3E%3Ccircle cx='8' cy='8' r='1' fill='%23182229'/%3E%3Ccircle cx='28' cy='24' r='1' fill='%23182229'/%3E%3C/svg%3E");
+}
+
+/* thin WhatsApp-style scrollbar */
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { @apply bg-wa-active rounded-full; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* message tail clip (bubble corner) */
+.bubble-tail-out::before,
+.bubble-tail-in::before { content: ''; position: absolute; top: 0; width: 8px; height: 13px; }
