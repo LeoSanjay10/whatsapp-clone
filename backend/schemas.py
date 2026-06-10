@@ -1,0 +1,83 @@
+from datetime import datetime
+from typing import List, Optional
+from uuid import UUID
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=100)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class RefreshRequest(BaseModel):
+    refreshToken: str
+
+
+class LogoutRequest(BaseModel):
+    refreshToken: str
+
+
+class UserDto(BaseModel):
+    id: UUID
+    username: str
+    email: EmailStr
+    profilePicture: Optional[str] = None
+    about: Optional[str] = None
+    onlineStatus: bool
+    lastSeen: Optional[datetime] = None
+
+    model_config = {
+        'from_attributes': True,
+    }
+
+
+class MessageDto(BaseModel):
+    id: UUID
+    conversationId: UUID
+    senderId: UUID
+    senderName: str
+    content: Optional[str] = None
+    type: str
+    status: str
+    replyToId: Optional[UUID] = None
+    edited: bool
+    createdAt: datetime
+    tempId: Optional[str] = None
+
+    model_config = {
+        'from_attributes': True,
+    }
+
+
+class ConversationDto(BaseModel):
+    id: UUID
+    type: str
+    title: str
+    avatar: Optional[str] = None
+    online: bool
+    lastSeen: Optional[datetime] = None
+    lastMessage: Optional[MessageDto] = None
+    unreadCount: int
+    pinned: bool
+    otherUser: Optional[UserDto] = None
+
+    model_config = {
+        'from_attributes': True,
+    }
+
+
+class AuthResponse(BaseModel):
+    user: UserDto
+    accessToken: str
+    refreshToken: str
+
+
+class TokenResponse(BaseModel):
+    accessToken: str
+    refreshToken: str

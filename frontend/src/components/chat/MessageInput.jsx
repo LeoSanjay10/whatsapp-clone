@@ -1,14 +1,40 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
+import Picker from '@emoji-mart/react'
+import data from '@emoji-mart/data'
 import { EmojiIcon, AttachIcon, MicIcon, SendIcon } from '../common/Icons'
 import VoiceRecorder from '../voice/VoiceRecorder'
+import MediaPreview from './MediaPreview'
+import { chatService } from '../../services/chatService'
 import { useSocket } from '../../contexts/SocketContext'
 
 export default function MessageInput({ onSend, conversationId }) {
   const [text, setText] = useState('')
   const [recording, setRecording] = useState(false)
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+  const [previewFile, setPreviewFile] = useState(null)
   const socket = useSocket()
   const isTypingRef = useRef(false)
   const typingTimerRef = useRef(null)
+  const textareaRef = useRef(null)
+  const cursorRef = useRef({ start: 0, end: 0 })
+  const fileInputRef = useRef(null)
+  const emojiPickerRef = useRef(null)
+  const emojiBtnRef = useRef(null)
+
+  // Close emoji picker on outside click
+  useEffect(() => {
+    if (!showEmojiPicker) return
+    const handler = (e) => {
+      if (
+        !emojiPickerRef.current?.contains(e.target) &&
+        !emojiBtnRef.current?.contains(e.target)
+      ) {
+        setShowEmojiPicker(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showEmojiPicker])
 
   const sendTypingEvent = (typing) => {
     if (!conversationId || !socket?.client?.connected) return
@@ -18,15 +44,18 @@ export default function MessageInput({ onSend, conversationId }) {
 
   const handleChange = (e) => {
     setText(e.target.value)
-    if (e.target.value && !isTypingRef.current) {
-      sendTypingEvent(true)
-    }
+    cursorRef.current = { start: e.target.selectionStart, end: e.target.selectionEnd }
+    if (e.target.value && !isTypingRef.current) sendTypingEvent(true)
     clearTimeout(typingTimerRef.current)
     if (e.target.value) {
       typingTimerRef.current = setTimeout(() => sendTypingEvent(false), 3000)
     } else {
       sendTypingEvent(false)
     }
+  }
+
+  const handleTextareaSelect = (e) => {
+    cursorRef.current = { start: e.target.selectionStart, end: e.target.selectionEnd }
   }
 
   const submit = () => {
@@ -36,12 +65,61 @@ export default function MessageInput({ onSend, conversationId }) {
     sendTypingEvent(false)
     onSend?.({ content: value, type: 'text' })
     setText('')
+    cursorRef.current = { start: 0, end: 0 }
   }
 
   const handleKey = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      submit()
+    }
   }
 
+  const handleEmojiSelect = (emoji) => {
+    const native = emoji.native
+    const { start, end } = cursorRef.current
+    const newText = text.slice(0, start) + native + text.slice(end)
+    const newCursor = start + native.length
+    setText(newText)
+    cursorRef.current = { start: newCursor, end: newCursor }
+    // Restore focus and cursor position in the textarea
+    setTimeout(() => {
+      textareaRef.current?.focus()
+      textareaRef.current?.setSelectionRange(newCursor, newCursor)
+    }, 10)
+  }
+
+  const handleAttachClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleFileSelect = (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    setPreviewFile(file)
+    setShowEmojiPicker(false)
+  }
+
+  const handleMediaSend = async ({ file, caption }) => {
+    const { url, mediaType } = await chatService.uploadMedia(file)
+    const content = JSON.stringify({ url, caption })
+    onSend?.({ content, type: mediaType })
+    setPreviewFile(null)
+  }
+
+  // Media preview overlay
+  if (previewFile) {
+    return (
+      <MediaPreview
+        file={previewFile}
+        onCancel={() => setPreviewFile(null)}
+        onSend={handleMediaSend}
+      />
+    )
+  }
+
+  // Voice recorder
   if (recording) {
     return (
       <VoiceRecorder
@@ -52,30 +130,84 @@ export default function MessageInput({ onSend, conversationId }) {
   }
 
   return (
-    <div className="min-h-[62px] px-4 py-2 flex items-end gap-3 bg-wa-panel-header">
-      <button className="p-1.5 text-wa-text-secondary" title="Emoji">
-        <EmojiIcon width={26} height={26} />
-      </button>
-      <button className="p-1.5 text-wa-text-secondary" title="Attach">
-        <AttachIcon width={26} height={26} />
-      </button>
-      <textarea
-        rows={1}
-        value={text}
-        onChange={handleChange}
-        onKeyDown={handleKey}
-        placeholder="Type a message"
-        className="flex-1 resize-none bg-wa-panel-input text-wa-text placeholder-wa-text-secondary text-[15px] rounded-lg px-4 py-2 outline-none max-h-32"
-      />
-      {text.trim() ? (
-        <button onClick={submit} className="p-2 text-wa-text-secondary hover:text-wa-text" title="Send">
-          <SendIcon width={24} height={24} />
-        </button>
-      ) : (
-        <button onClick={() => setRecording(true)} className="p-2 text-wa-text-secondary" title="Record">
-          <MicIcon width={24} height={24} />
-        </button>
+    <div className="relative">
+      {/* Emoji picker */}
+      {showEmojiPicker && (
+        <div ref={emojiPickerRef} className="absolute bottom-full left-0 mb-1 z-30">
+          <Picker
+            data={data}
+            onEmojiSelect={handleEmojiSelect}
+            theme="dark"
+            previewPosition="none"
+            skinTonePosition="search"
+            maxFrequentRows={2}
+          />
+        </div>
       )}
+
+      {/* Input bar */}
+      <div className="min-h-[62px] px-4 py-2 flex items-end gap-3 bg-wa-panel-header">
+        {/* Emoji button */}
+        <button
+          ref={emojiBtnRef}
+          onClick={() => setShowEmojiPicker((v) => !v)}
+          className={`p-1.5 transition-colors shrink-0 ${
+            showEmojiPicker ? 'text-wa-green' : 'text-wa-text-secondary hover:text-wa-text'
+          }`}
+          title="Emoji"
+        >
+          <EmojiIcon width={26} height={26} />
+        </button>
+
+        {/* Attach button */}
+        <button
+          onClick={handleAttachClick}
+          className="p-1.5 text-wa-text-secondary hover:text-wa-text transition-colors shrink-0"
+          title="Attach photo or video"
+        >
+          <AttachIcon width={26} height={26} />
+        </button>
+
+        {/* Hidden file input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*,video/*"
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+
+        {/* Text area */}
+        <textarea
+          ref={textareaRef}
+          rows={1}
+          value={text}
+          onChange={handleChange}
+          onSelect={handleTextareaSelect}
+          onKeyDown={handleKey}
+          placeholder="Type a message"
+          className="flex-1 resize-none bg-wa-panel-input text-wa-text placeholder-wa-text-secondary text-[15px] rounded-lg px-4 py-2 outline-none max-h-32"
+        />
+
+        {/* Send / Mic */}
+        {text.trim() ? (
+          <button
+            onClick={submit}
+            className="p-2 text-wa-text-secondary hover:text-wa-text transition-colors shrink-0"
+            title="Send"
+          >
+            <SendIcon width={24} height={24} />
+          </button>
+        ) : (
+          <button
+            onClick={() => setRecording(true)}
+            className="p-2 text-wa-text-secondary shrink-0"
+            title="Record voice message"
+          >
+            <MicIcon width={24} height={24} />
+          </button>
+        )}
+      </div>
     </div>
   )
 }

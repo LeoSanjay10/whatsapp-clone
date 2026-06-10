@@ -1,6 +1,6 @@
-// [COMPLETE] STOMP-over-SockJS connection with auto-reconnect & subscriptions.
 import { Client } from '@stomp/stompjs'
 import SockJS from 'sockjs-client'
+import { store } from '../store'
 
 class SocketService {
   constructor() {
@@ -8,12 +8,18 @@ class SocketService {
     this.subscriptions = new Map()
   }
 
-  connect(accessToken, { onConnect } = {}) {
+  connect({ onConnect } = {}) {
     if (this.client?.active) return
     this.client = new Client({
       webSocketFactory: () => new SockJS('/ws'),
-      connectHeaders: { Authorization: `Bearer ${accessToken}` },
-      reconnectDelay: 2000,        // exponential-ish backoff handled by stompjs
+      connectHeaders: {},
+      // beforeConnect is called before every connect/reconnect — fetch fresh token each time
+      beforeConnect: async () => {
+        this.client.connectHeaders = {
+          Authorization: `Bearer ${store.getState().auth.accessToken}`,
+        }
+      },
+      reconnectDelay: 2000,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       onConnect: () => onConnect?.(),
