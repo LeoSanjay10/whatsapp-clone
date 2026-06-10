@@ -1,22 +1,56 @@
-// [SCAFFOLD] Voice message playback UI. Waveform + play/pause + speed cycle.
-// Visual is complete; actual <audio> wiring + real waveform is a phase-6 TODO.
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import Avatar from '../common/Avatar'
 import { PlayIcon, PauseIcon } from '../common/Icons'
 
 const SPEEDS = [1, 1.5, 2]
-
-// Static bars to mimic a waveform until real amplitude data is computed.
 const BARS = [8, 14, 20, 12, 26, 18, 10, 22, 16, 28, 14, 9, 24, 18, 12, 20, 8, 16]
 
 export default function VoiceMessage({ message, mine }) {
   const [playing, setPlaying] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [speedIdx, setSpeedIdx] = useState(0)
+  const audioRef = useRef(null)
 
-  // TODO(phase-6): create Audio(message.url), bind timeupdate -> progress,
-  // set audio.playbackRate = SPEEDS[speedIdx], render real waveform peaks.
-  const togglePlay = () => setPlaying((p) => !p)
-  const cycleSpeed = () => setSpeedIdx((i) => (i + 1) % SPEEDS.length)
+  useEffect(() => {
+    const url = message.content
+    if (!url || url.startsWith('🎤')) return
+
+    const audio = new Audio(url)
+    audioRef.current = audio
+
+    audio.onended = () => {
+      setPlaying(false)
+      setProgress(0)
+    }
+    audio.ontimeupdate = () => {
+      if (audio.duration) setProgress(audio.currentTime / audio.duration)
+    }
+
+    return () => {
+      audio.pause()
+      audio.src = ''
+      audioRef.current = null
+    }
+  }, [message.content])
+
+  const togglePlay = () => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (playing) {
+      audio.pause()
+      setPlaying(false)
+    } else {
+      audio.playbackRate = SPEEDS[speedIdx]
+      audio.play().catch(console.error)
+      setPlaying(true)
+    }
+  }
+
+  const cycleSpeed = () => {
+    const next = (speedIdx + 1) % SPEEDS.length
+    setSpeedIdx(next)
+    if (audioRef.current) audioRef.current.playbackRate = SPEEDS[next]
+  }
 
   return (
     <div className="flex items-center gap-2 min-w-[200px] py-1">
@@ -26,7 +60,13 @@ export default function VoiceMessage({ message, mine }) {
       </button>
       <div className="flex items-center gap-[2px] h-7 flex-1">
         {BARS.map((h, i) => (
-          <span key={i} className="w-[3px] rounded-full bg-wa-text-secondary/60" style={{ height: h }} />
+          <span
+            key={i}
+            className={`w-[3px] rounded-full transition-colors ${
+              i / BARS.length < progress ? 'bg-wa-green' : 'bg-wa-text-secondary/60'
+            }`}
+            style={{ height: h }}
+          />
         ))}
       </div>
       <button

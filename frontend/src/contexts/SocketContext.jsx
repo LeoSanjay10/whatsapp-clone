@@ -37,7 +37,7 @@ export function SocketProvider({ children }) {
   useEffect(() => {
     if (!token) return
 
-    socketService.connect(token, {
+    socketService.connect({
       onConnect: () => {
         connectedRef.current = true
         // Subscribe to all already-known conversations

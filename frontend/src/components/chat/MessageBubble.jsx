@@ -4,6 +4,7 @@
 import { useSelector } from 'react-redux'
 import { CheckIcon, CheckDoubleIcon } from '../common/Icons'
 import VoiceMessage from '../voice/VoiceMessage'
+import MediaMessage from './MediaMessage'
 import { formatTime } from '../../utils/format'
 
 function StatusTick({ status }) {
@@ -30,6 +31,8 @@ export default function MessageBubble({ message, isGroup }) {
 
         {message.type === 'voice' ? (
           <VoiceMessage message={message} mine={mine} />
+        ) : message.type === 'image' || message.type === 'video' ? (
+          <MediaMessage message={message} />
         ) : (
           <span className="text-[14.2px] text-wa-text whitespace-pre-wrap break-words">
             {message.content}
