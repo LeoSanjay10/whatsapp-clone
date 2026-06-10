@@ -3,20 +3,25 @@ import { useSelector, useDispatch } from 'react-redux'
 import { socketService } from '../services/socketService'
 import { receiveMessage } from '../store/slices/chatSlice'
 import { setOnline, setTyping } from '../store/slices/presenceSlice'
+import { callIncoming, callAnswered, callEnded } from '../store/slices/callSlice'
 import { SocketEvents } from '../constants/socketEvents'
 
 const SocketContext = createContext(null)
 
 export function SocketProvider({ children }) {
   const token = useSelector((s) => s.auth.accessToken)
+  const myUserId = useSelector((s) => s.auth.user?.id)
   const conversations = useSelector((s) => s.chat.conversations)
   const dispatch = useDispatch()
 
   const connectedRef = useRef(false)
-  const convSubsRef = useRef(new Map()) // conversationId -> unsubscribe fn
+  const convSubsRef = useRef(new Map())   // conversationId -> unsubscribe fn
+  const userSubRef = useRef(null)         // unsubscribe for personal topic
   const conversationsRef = useRef([])
+  const myUserIdRef = useRef(null)
 
   useEffect(() => { conversationsRef.current = conversations }, [conversations])
+  useEffect(() => { myUserIdRef.current = myUserId }, [myUserId])
 
   const subscribeToConv = useCallback((convId) => {
     if (convSubsRef.current.has(convId)) return
@@ -33,6 +38,32 @@ export function SocketProvider({ children }) {
     if (typeof unsub === 'function') convSubsRef.current.set(convId, unsub)
   }, [dispatch])
 
+  const subscribeToUserTopic = useCallback((userId) => {
+    if (userSubRef.current) return
+    const unsub = socketService.subscribe(`/topic/user.${userId}`, (frame) => {
+      const { event, payload } = frame
+      switch (event) {
+        case 'CALL_INVITE':
+          dispatch(callIncoming(payload))
+          break
+        case 'CALL_ACCEPT':
+          dispatch(callAnswered({ answer: payload.answer }))
+          break
+        case 'CALL_REJECT':
+        case 'CALL_END':
+          dispatch(callEnded())
+          window.dispatchEvent(new CustomEvent('call:ended'))
+          break
+        case 'CALL_ICE':
+          window.dispatchEvent(new CustomEvent('call:ice', { detail: { candidate: payload.candidate } }))
+          break
+        default:
+          break
+      }
+    })
+    if (typeof unsub === 'function') userSubRef.current = unsub
+  }, [dispatch])
+
   // Connect/disconnect on token change
   useEffect(() => {
     if (!token) return
@@ -40,8 +71,8 @@ export function SocketProvider({ children }) {
     socketService.connect({
       onConnect: () => {
         connectedRef.current = true
-        // Subscribe to all already-known conversations
         conversationsRef.current.forEach((c) => subscribeToConv(c.id))
+        if (myUserIdRef.current) subscribeToUserTopic(myUserIdRef.current)
       },
     })
 
@@ -49,15 +80,23 @@ export function SocketProvider({ children }) {
       connectedRef.current = false
       convSubsRef.current.forEach((unsub) => unsub?.())
       convSubsRef.current.clear()
+      userSubRef.current?.()
+      userSubRef.current = null
       socketService.disconnect()
     }
   }, [token]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When conversation list grows (new chat started), subscribe to new topics
+  // Subscribe to new conversations as they appear
   useEffect(() => {
     if (!connectedRef.current) return
     conversations.forEach((c) => subscribeToConv(c.id))
   }, [conversations, subscribeToConv])
+
+  // Subscribe to personal topic if connected but not yet subscribed (e.g. user loaded late)
+  useEffect(() => {
+    if (!connectedRef.current || !myUserId || userSubRef.current) return
+    subscribeToUserTopic(myUserId)
+  }, [myUserId, subscribeToUserTopic])
 
   return (
     <SocketContext.Provider value={socketService}>

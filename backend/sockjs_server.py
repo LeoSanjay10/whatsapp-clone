@@ -112,6 +112,26 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
                     },
                 }
                 await broker.broadcast(f'/topic/conversation.{conversation_id}', payload)
+
+        elif destination in ('/app/call.invite', '/app/call.accept', '/app/call.reject',
+                             '/app/call.end', '/app/call.ice'):
+            to_user_id = data.get('to')
+            if to_user_id:
+                event_map = {
+                    '/app/call.invite': 'CALL_INVITE',
+                    '/app/call.accept': 'CALL_ACCEPT',
+                    '/app/call.reject': 'CALL_REJECT',
+                    '/app/call.end':    'CALL_END',
+                    '/app/call.ice':    'CALL_ICE',
+                }
+                forwarded = dict(data)
+                forwarded['from'] = user_id
+                forwarded['fromName'] = meta.get('username', '')
+                await broker.broadcast(f'/topic/user.{to_user_id}', {
+                    'event': event_map[destination],
+                    'payload': forwarded,
+                })
+
         return
 
     # Unsupported commands are ignored for now.

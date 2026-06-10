@@ -4,6 +4,7 @@ import authReducer from './slices/authSlice'
 import chatReducer from './slices/chatSlice'
 import presenceReducer from './slices/presenceSlice'
 import uiReducer from './slices/uiSlice'
+import callReducer from './slices/callSlice'
 
 export const store = configureStore({
   reducer: {
@@ -11,5 +12,6 @@ export const store = configureStore({
     chat: chatReducer,
     presence: presenceReducer,
     ui: uiReducer,
+    call: callReducer,
   },
 })

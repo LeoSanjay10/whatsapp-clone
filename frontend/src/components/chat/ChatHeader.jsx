@@ -1,10 +1,12 @@
-// [COMPLETE] Chat area header: avatar, title, presence/last-seen, actions.
+import { useDispatch } from 'react-redux'
 import Avatar from '../common/Avatar'
-import { BackIcon, SearchIcon, MenuIcon } from '../common/Icons'
+import { BackIcon, SearchIcon, MenuIcon, PhoneIcon, VideoIcon } from '../common/Icons'
 import { formatTime } from '../../utils/format'
+import { callOutgoing } from '../../store/slices/callSlice'
 
 export default function ChatHeader({ conversation, onBack }) {
-  const { title, avatar, online, lastSeen, type, members } = conversation
+  const dispatch = useDispatch()
+  const { title, avatar, online, lastSeen, type, members, id, otherUser } = conversation
 
   const subtitle = type === 'group'
     ? (members?.length ? `${members.length} members` : 'Group')
@@ -13,6 +15,16 @@ export default function ChatHeader({ conversation, onBack }) {
       : lastSeen
         ? `last seen today at ${formatTime(lastSeen)}`
         : ''
+
+  const startCall = (callType) => {
+    if (!otherUser?.id) return
+    dispatch(callOutgoing({
+      to: otherUser.id,
+      toName: title,
+      type: callType,
+      conversationId: id,
+    }))
+  }
 
   return (
     <header className="h-[60px] px-4 flex items-center gap-3 bg-wa-panel-header">
@@ -24,7 +36,25 @@ export default function ChatHeader({ conversation, onBack }) {
         <div className="text-wa-text text-[16px] truncate">{title}</div>
         {subtitle && <div className="text-xs text-wa-text-secondary truncate">{subtitle}</div>}
       </div>
-      <div className="flex items-center gap-2 text-wa-text-secondary">
+      <div className="flex items-center gap-1 text-wa-text-secondary">
+        {type === 'direct' && otherUser?.id && (
+          <>
+            <button
+              onClick={() => startCall('audio')}
+              className="p-2 rounded-full hover:bg-wa-hover transition-colors"
+              title="Audio call"
+            >
+              <PhoneIcon width={22} height={22} />
+            </button>
+            <button
+              onClick={() => startCall('video')}
+              className="p-2 rounded-full hover:bg-wa-hover transition-colors"
+              title="Video call"
+            >
+              <VideoIcon width={22} height={22} />
+            </button>
+          </>
+        )}
         <button className="p-2 rounded-full hover:bg-wa-hover" title="Search"><SearchIcon width={22} height={22} /></button>
         <button className="p-2 rounded-full hover:bg-wa-hover" title="Menu"><MenuIcon width={22} height={22} /></button>
       </div>
