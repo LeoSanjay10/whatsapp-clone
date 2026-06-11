@@ -132,6 +132,38 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
                     'payload': forwarded,
                 })
 
+        elif destination in ('/app/group_call.invite', '/app/group_call.join', '/app/group_call.leave'):
+            conversation_id = data.get('conversationId')
+            if conversation_id:
+                event_map = {
+                    '/app/group_call.invite': 'GROUP_CALL_INVITE',
+                    '/app/group_call.join':   'GROUP_CALL_JOIN',
+                    '/app/group_call.leave':  'GROUP_CALL_LEAVE',
+                }
+                forwarded = dict(data)
+                forwarded['from'] = user_id
+                forwarded['fromName'] = meta.get('username', '')
+                await broker.broadcast(f'/topic/conversation.{conversation_id}', {
+                    'event': event_map[destination],
+                    'payload': forwarded,
+                })
+
+        elif destination in ('/app/group_call.offer', '/app/group_call.answer', '/app/group_call.ice'):
+            to_user_id = data.get('to')
+            if to_user_id:
+                event_map = {
+                    '/app/group_call.offer':  'GROUP_CALL_OFFER',
+                    '/app/group_call.answer': 'GROUP_CALL_ANSWER',
+                    '/app/group_call.ice':    'GROUP_CALL_ICE',
+                }
+                forwarded = dict(data)
+                forwarded['from'] = user_id
+                forwarded['fromName'] = meta.get('username', '')
+                await broker.broadcast(f'/topic/user.{to_user_id}', {
+                    'event': event_map[destination],
+                    'payload': forwarded,
+                })
+
         return
 
     # Unsupported commands are ignored for now.

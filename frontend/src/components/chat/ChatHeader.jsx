@@ -4,6 +4,7 @@ import Avatar from '../common/Avatar'
 import { BackIcon, SearchIcon, MenuIcon, PhoneIcon, VideoIcon, PeopleIcon, BellOffIcon, BlockIcon } from '../common/Icons'
 import { formatTime } from '../../utils/format'
 import { callOutgoing } from '../../store/slices/callSlice'
+import { startGroupCall } from '../../store/slices/groupCallSlice'
 import { setConversationMuted } from '../../store/slices/chatSlice'
 import { addBlock, removeBlock } from '../../store/slices/blockSlice'
 import { chatService } from '../../services/chatService'
@@ -129,13 +130,29 @@ export default function ChatHeader({
               </>
             )}
             {type === 'group' && (
-              <button
-                onClick={onGroupInfo}
-                className="p-2 rounded-full hover:bg-wa-hover transition-colors"
-                title="Group info"
-              >
-                <PeopleIcon width={22} height={22} />
-              </button>
+              <>
+                <button
+                  onClick={() => dispatch(startGroupCall({ conversationId: id, conversationTitle: title, type: 'audio' }))}
+                  className="p-2 rounded-full hover:bg-wa-hover transition-colors"
+                  title="Group audio call"
+                >
+                  <PhoneIcon width={22} height={22} />
+                </button>
+                <button
+                  onClick={() => dispatch(startGroupCall({ conversationId: id, conversationTitle: title, type: 'video' }))}
+                  className="p-2 rounded-full hover:bg-wa-hover transition-colors"
+                  title="Group video call"
+                >
+                  <VideoIcon width={22} height={22} />
+                </button>
+                <button
+                  onClick={onGroupInfo}
+                  className="p-2 rounded-full hover:bg-wa-hover transition-colors"
+                  title="Group info"
+                >
+                  <PeopleIcon width={22} height={22} />
+                </button>
+              </>
             )}
             <button
               onClick={handleSearchToggle}

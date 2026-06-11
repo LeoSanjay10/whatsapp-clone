@@ -22,7 +22,7 @@ function groupByDay(messages) {
   return groups
 }
 
-export default function MessageContainer({ messages = [], isGroup, typing = false, searchQuery = '', onReply }) {
+export default function MessageContainer({ messages = [], isGroup, typing = false, searchQuery = '', onReply, onForward }) {
   const endRef = useRef(null)
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length, typing])
 
@@ -38,7 +38,7 @@ export default function MessageContainer({ messages = [], isGroup, typing = fals
             </span>
           </div>
           {day.items.map((m) => (
-            <MessageBubble key={m.id} message={m} isGroup={isGroup} searchQuery={searchQuery} onReply={onReply} />
+            <MessageBubble key={m.id} message={m} isGroup={isGroup} searchQuery={searchQuery} onReply={onReply} onForward={onForward} />
           ))}
         </div>
       ))}

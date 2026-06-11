@@ -4,6 +4,7 @@ import { socketService } from '../services/socketService'
 import { receiveMessage } from '../store/slices/chatSlice'
 import { setOnline, setTyping } from '../store/slices/presenceSlice'
 import { callIncoming, callAnswered, callEnded } from '../store/slices/callSlice'
+import { receiveGroupInvite } from '../store/slices/groupCallSlice'
 import { SocketEvents } from '../constants/socketEvents'
 
 const SocketContext = createContext(null)
@@ -33,6 +34,21 @@ export function SocketProvider({ children }) {
         dispatch(setTyping({ conversationId: payload.conversationId, userId: payload.userId, typing: true }))
       } else if (event === SocketEvents.USER_STOPPED_TYPING) {
         dispatch(setTyping({ conversationId: payload.conversationId, userId: payload.userId, typing: false }))
+      } else if (event === 'GROUP_CALL_INVITE') {
+        const conv = conversationsRef.current.find((c) => String(c.id) === String(payload.conversationId))
+        if (String(payload.from) !== String(myUserIdRef.current)) {
+          dispatch(receiveGroupInvite({
+            conversationId: payload.conversationId,
+            conversationTitle: conv?.title || 'Group',
+            type: payload.type,
+            fromId: payload.from,
+            fromName: payload.fromName,
+          }))
+        }
+      } else if (event === 'GROUP_CALL_JOIN') {
+        window.dispatchEvent(new CustomEvent('group_call:join', { detail: payload }))
+      } else if (event === 'GROUP_CALL_LEAVE') {
+        window.dispatchEvent(new CustomEvent('group_call:leave', { detail: payload }))
       }
     })
     if (typeof unsub === 'function') convSubsRef.current.set(convId, unsub)
@@ -56,6 +72,15 @@ export function SocketProvider({ children }) {
           break
         case 'CALL_ICE':
           window.dispatchEvent(new CustomEvent('call:ice', { detail: { candidate: payload.candidate } }))
+          break
+        case 'GROUP_CALL_OFFER':
+          window.dispatchEvent(new CustomEvent('group_call:offer', { detail: payload }))
+          break
+        case 'GROUP_CALL_ANSWER':
+          window.dispatchEvent(new CustomEvent('group_call:answer', { detail: payload }))
+          break
+        case 'GROUP_CALL_ICE':
+          window.dispatchEvent(new CustomEvent('group_call:ice', { detail: payload }))
           break
         default:
           break

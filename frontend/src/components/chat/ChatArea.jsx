@@ -5,6 +5,7 @@ import MessageContainer from './MessageContainer'
 import MessageInput from './MessageInput'
 import GroupInfoPanel from '../group/GroupInfoPanel'
 import ContactInfoPanel from './ContactInfoPanel'
+import ForwardModal from './ForwardModal'
 import {
   fetchMessages,
   addOptimisticMessage,
@@ -50,6 +51,7 @@ export default function ChatArea({ conversation, onBack }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [showContactInfo, setShowContactInfo] = useState(false)
+  const [forwardingMessage, setForwardingMessage] = useState(null)
 
   useEffect(() => {
     setSearchActive(false)
@@ -138,6 +140,7 @@ export default function ChatArea({ conversation, onBack }) {
           typing={typing}
           searchQuery={searchActive ? searchQuery : ''}
           onReply={handleReply}
+          onForward={setForwardingMessage}
         />
         <MessageInput
           onSend={handleSend}
@@ -160,6 +163,14 @@ export default function ChatArea({ conversation, onBack }) {
         <ContactInfoPanel
           conversation={conversation}
           onClose={() => setShowContactInfo(false)}
+        />
+      )}
+
+      {/* Forward modal */}
+      {forwardingMessage && (
+        <ForwardModal
+          message={forwardingMessage}
+          onClose={() => setForwardingMessage(null)}
         />
       )}
     </div>

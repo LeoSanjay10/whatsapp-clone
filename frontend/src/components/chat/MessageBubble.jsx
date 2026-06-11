@@ -45,7 +45,7 @@ function ReplyPreview({ content, senderName, type, mine }) {
   )
 }
 
-function BubbleMenu({ message, mine, onReply, onStarToggle, onClose }) {
+function BubbleMenu({ message, mine, onReply, onStarToggle, onForward, onClose }) {
   const ref = useRef(null)
   useEffect(() => {
     const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose() }
@@ -70,6 +70,15 @@ function BubbleMenu({ message, mine, onReply, onStarToggle, onClose }) {
         Reply
       </button>
       <button
+        onClick={() => { onForward?.(); onClose() }}
+        className="w-full text-left px-4 py-2 text-wa-text hover:bg-wa-hover text-sm flex items-center gap-2"
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" className="text-wa-text-secondary">
+          <path d="M14 15v4l7-7-7-7v4.1c-5 0-8.5-1.6-11-5.1 1 5 4 10 11 11z" />
+        </svg>
+        Forward
+      </button>
+      <button
         onClick={() => { onStarToggle?.(); onClose() }}
         className="w-full text-left px-4 py-2 text-wa-text hover:bg-wa-hover text-sm flex items-center gap-2"
       >
@@ -82,7 +91,7 @@ function BubbleMenu({ message, mine, onReply, onStarToggle, onClose }) {
   )
 }
 
-export default function MessageBubble({ message, isGroup, searchQuery = '', onReply }) {
+export default function MessageBubble({ message, isGroup, searchQuery = '', onReply, onForward }) {
   const myId = useSelector((s) => s.auth.user?.id)
   const mine = String(message.senderId) === String(myId)
   const [showMenu, setShowMenu] = useState(false)
@@ -135,6 +144,7 @@ export default function MessageBubble({ message, isGroup, searchQuery = '', onRe
             message={{ ...message, starred }}
             mine={mine}
             onReply={() => onReply?.(message)}
+            onForward={() => onForward?.(message)}
             onStarToggle={handleStarToggle}
             onClose={() => setShowMenu(false)}
           />
