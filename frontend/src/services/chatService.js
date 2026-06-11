@@ -9,6 +9,12 @@ export const chatService = {
   sendMessage: (id, body) => client.post(`/conversations/${id}/messages`, body).then((r) => r.data),
   markRead: (id) => client.post(`/conversations/${id}/read`),
   toggleMute: (id) => client.post(`/conversations/${id}/mute`).then((r) => r.data),
+  pinConversation: (id) => client.post(`/conversations/${id}/pin`).then((r) => r.data),
+  archiveConversation: (id) => client.post(`/conversations/${id}/archive`).then((r) => r.data),
+  toggleFavourite: (id) => client.post(`/conversations/${id}/favourite`).then((r) => r.data),
+  markConversationUnread: (id) => client.post(`/conversations/${id}/mark-unread`).then((r) => r.data),
+  clearChat: (id) => client.delete(`/conversations/${id}/messages`).then((r) => r.data),
+  deleteChat: (id) => client.delete(`/conversations/${id}`).then((r) => r.data),
 
   // Messages
   react: (messageId, emoji) => client.post(`/messages/${messageId}/reactions`, { emoji }).then((r) => r.data),

@@ -72,6 +72,8 @@ class ConversationDto(BaseModel):
     unreadCount: int
     pinned: bool
     muted: bool = False
+    archived: bool = False
+    isFavourite: bool = False
     otherUser: Optional[UserDto] = None
     members: Optional[List[UserDto]] = None
     groupDescription: Optional[str] = None

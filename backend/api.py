@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from jose import JWTError, jwt
 import bcrypt
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete as sql_delete, func, or_, select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -150,6 +150,8 @@ def conversation_to_dto(
         lastMessage=message_to_dto(last_message) if last_message else None,
         unreadCount=participant.unread_count, pinned=participant.pinned,
         muted=participant.muted,
+        archived=participant.archived,
+        isFavourite=bool(getattr(participant, 'is_favourite', False)),
         otherUser=user_to_dto(other_user) if other_user else None,
         members=[user_to_dto(m) for m in members] if members is not None else None,
         groupDescription=group_desc,
@@ -496,6 +498,89 @@ async def toggle_mute(
     participant.muted = not participant.muted
     await db.commit()
     return {'muted': participant.muted}
+
+
+@app.post('/api/conversations/{conversation_id}/pin', status_code=status.HTTP_200_OK)
+async def toggle_pin(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    participant.pinned = not participant.pinned
+    await db.commit()
+    return {'pinned': participant.pinned}
+
+
+@app.post('/api/conversations/{conversation_id}/archive', status_code=status.HTTP_200_OK)
+async def toggle_archive(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    participant.archived = not participant.archived
+    await db.commit()
+    return {'archived': participant.archived}
+
+
+@app.post('/api/conversations/{conversation_id}/favourite', status_code=status.HTTP_200_OK)
+async def toggle_favourite(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    participant.is_favourite = not participant.is_favourite
+    await db.commit()
+    return {'isFavourite': participant.is_favourite}
+
+
+@app.post('/api/conversations/{conversation_id}/mark-unread', status_code=status.HTTP_200_OK)
+async def mark_unread(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    participant.unread_count = 1
+    await db.commit()
+    return {'unreadCount': 1}
+
+
+@app.delete('/api/conversations/{conversation_id}/messages', status_code=status.HTTP_200_OK)
+async def clear_chat(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    await load_conversation_participant(db, conversation_id, current_user.id)
+    # Null FK references before deleting to avoid constraint violations
+    await db.execute(
+        sql_update(ConversationParticipant)
+        .where(ConversationParticipant.conversation_id == conversation_id)
+        .values(last_read_message_id=None)
+    )
+    await db.execute(
+        sql_update(Message)
+        .where(Message.conversation_id == conversation_id)
+        .values(reply_to_id=None)
+    )
+    await db.execute(sql_delete(Message).where(Message.conversation_id == conversation_id))
+    await db.commit()
+    return {'cleared': True}
+
+
+@app.delete('/api/conversations/{conversation_id}', status_code=status.HTTP_200_OK)
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    await db.delete(participant)
+    await db.commit()
+    return {'deleted': True}
 
 
 @app.get('/api/conversations/{conversation_id}/messages', response_model=List[MessageDto])

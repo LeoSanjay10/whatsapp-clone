@@ -112,6 +112,7 @@ class ConversationParticipant(Base):
     pinned = Column(Boolean, nullable=False, default=False)
     archived = Column(Boolean, nullable=False, default=False)
     muted = Column(Boolean, nullable=False, default=False)
+    is_favourite = Column(Boolean, nullable=False, default=False)
     last_read_message_id = Column(GUID(), ForeignKey('messages.id'), nullable=True)
 
     conversation = relationship('Conversation', back_populates='participants')

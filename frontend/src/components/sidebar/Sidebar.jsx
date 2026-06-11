@@ -34,7 +34,7 @@ function NavIcon({ icon: Icon, label, active, onClick, aiLabel }) {
   )
 }
 
-const FILTER_CHIPS = ['All', 'Unread', 'Favourites', 'Groups']
+const FILTER_CHIPS = ['All', 'Unread', 'Favourites', 'Groups', 'Archived']
 
 function FilterChips({ active, onChange }) {
   return (
@@ -68,12 +68,17 @@ export default function Sidebar({ conversations, activeId, onSelect }) {
   const [showSettings, setShowSettings] = useState(false)
 
   const filtered = useMemo(() => {
-    let list = conversations
+    // Archived tab shows only archived; all other tabs hide archived
+    let list = filter === 'Archived'
+      ? conversations.filter((c) => c.archived)
+      : conversations.filter((c) => !c.archived)
     const q = query.trim().toLowerCase()
     if (q) list = list.filter((c) => c.title.toLowerCase().includes(q))
     if (filter === 'Unread') list = list.filter((c) => c.unreadCount > 0)
-    else if (filter === 'Favourites') list = list.filter((c) => c.pinned)
+    else if (filter === 'Favourites') list = list.filter((c) => c.isFavourite)
     else if (filter === 'Groups') list = list.filter((c) => c.type === 'group')
+    // Pinned conversations float to top (not relevant for Archived but harmless)
+    list = [...list.filter((c) => c.pinned), ...list.filter((c) => !c.pinned)]
     return list
   }, [conversations, query, filter])
 

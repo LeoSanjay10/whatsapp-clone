@@ -107,6 +107,34 @@ const chatSlice = createSlice({
       const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
       if (ci !== -1) state.conversations[ci].muted = muted
     },
+    setConversationPinned(state, { payload: { conversationId, pinned } }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].pinned = pinned
+    },
+    setConversationArchived(state, { payload: { conversationId, archived } }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].archived = archived
+    },
+    setConversationFavourite(state, { payload: { conversationId, isFavourite } }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].isFavourite = isFavourite
+    },
+    setConversationUnreadCount(state, { payload: { conversationId, unreadCount } }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].unreadCount = unreadCount
+    },
+    clearConversationMessages(state, { payload: conversationId }) {
+      const key = String(conversationId)
+      state.messagesById[key] = []
+      const ci = state.conversations.findIndex(c => String(c.id) === key)
+      if (ci !== -1) state.conversations[ci].lastMessage = null
+    },
+    removeConversation(state, { payload: conversationId }) {
+      const key = String(conversationId)
+      state.conversations = state.conversations.filter(c => String(c.id) !== key)
+      delete state.messagesById[key]
+      if (String(state.activeConversationId) === key) state.activeConversationId = null
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -143,6 +171,8 @@ export const {
   openConversation, setReplyingTo, clearReply,
   addOptimisticMessage, confirmMessage, receiveMessage,
   markConversationRead, prependConversation, setConversationMuted,
+  setConversationPinned, setConversationArchived, setConversationFavourite,
+  setConversationUnreadCount, clearConversationMessages, removeConversation,
 } = chatSlice.actions
 
 export default chatSlice.reducer

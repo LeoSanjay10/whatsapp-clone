@@ -1,7 +1,9 @@
+import { useState, useCallback } from 'react'
 import { useSelector } from 'react-redux'
 import Avatar from '../common/Avatar'
 import { CheckIcon, CheckDoubleIcon, PinIcon, BellOffIcon } from '../common/Icons'
 import { formatTime } from '../../utils/format'
+import ChatContextMenu from './ChatContextMenu'
 
 function StatusTick({ status }) {
   if (status === 'read') return <CheckDoubleIcon className="text-wa-tick shrink-0" />
@@ -23,9 +25,16 @@ function lastMsgPreview(msg) {
 
 export default function ChatListItem({ conversation, active, onSelect }) {
   const { title, avatar, online, lastMessage, unreadCount, pinned, muted, type, otherUser } = conversation
-  const isOutgoing = lastMessage?.senderId != null && lastMessage?.status != null
   const myId = useSelector((s) => s.auth.user?.id)
   const isMine = lastMessage && String(lastMessage.senderId) === String(myId)
+
+  const [contextMenu, setContextMenu] = useState(null)
+
+  const handleContextMenu = useCallback((e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setContextMenu({ x: e.clientX, y: e.clientY })
+  }, [])
 
   const allStatuses = useSelector((s) => s.status.statuses)
   const statusRing = (() => {
@@ -38,8 +47,10 @@ export default function ChatListItem({ conversation, active, onSelect }) {
   const preview = lastMsgPreview(lastMessage)
 
   return (
+    <>
     <button
       onClick={() => onSelect(conversation.id)}
+      onContextMenu={handleContextMenu}
       className={`w-full flex items-center gap-0 px-0 text-left transition-colors ${
         active ? 'bg-wa-active' : 'hover:bg-wa-hover'
       }`}
@@ -81,5 +92,13 @@ export default function ChatListItem({ conversation, active, onSelect }) {
         </div>
       </div>
     </button>
+    {contextMenu && (
+      <ChatContextMenu
+        conversation={conversation}
+        position={contextMenu}
+        onClose={() => setContextMenu(null)}
+      />
+    )}
+    </>
   )
 }
