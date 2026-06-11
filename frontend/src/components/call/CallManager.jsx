@@ -4,7 +4,10 @@ import {
   callActive,
   callEnded,
   clearSignals,
+  setCallRecordId,
 } from '../../store/slices/callSlice'
+import { prependCall, updateCall } from '../../store/slices/callHistorySlice'
+import { chatService } from '../../services/chatService'
 import { useSocket } from '../../contexts/SocketContext'
 import Avatar from '../common/Avatar'
 import {
@@ -335,6 +338,14 @@ export default function CallManager() {
       stream.getTracks().forEach((t) => pc.addTrack(t, stream))
       const offer = await pc.createOffer()
       await pc.setLocalDescription(offer)
+
+      // Create backend call record
+      try {
+        const rec = await chatService.createCall({ calleeId: remoteUserId, type })
+        dispatch(setCallRecordId(rec.id))
+        dispatch(prependCall(rec))
+      } catch {}
+
       socketRef.current.send('/app/call.invite', {
         to: remoteUserId,
         type,
@@ -372,15 +383,32 @@ export default function CallManager() {
   }
 
   function rejectCall() {
-    const { remoteUserId } = callRef.current
-    if (remoteUserId) socketRef.current.send('/app/call.reject', { to: remoteUserId })
+    rejectIncoming()
+  }
+
+  function endCall() {
+    const { remoteUserId, status, callRecordId } = callRef.current
+    if (remoteUserId && status) socketRef.current.send('/app/call.end', { to: remoteUserId })
+
+    // Update call record
+    if (callRecordId) {
+      const finalStatus = status === 'active' ? 'answered' : 'missed'
+      const dur = status === 'active' ? duration : undefined
+      chatService.updateCall(callRecordId, {
+        status: finalStatus,
+        ...(dur !== undefined ? { durationSeconds: dur } : {}),
+      }).then(() => {
+        dispatch(updateCall({ id: callRecordId, status: finalStatus, durationSeconds: dur ?? null }))
+      }).catch(() => {})
+    }
+
     dispatch(callEnded())
     cleanup()
   }
 
-  function endCall() {
-    const { remoteUserId, status } = callRef.current
-    if (remoteUserId && status) socketRef.current.send('/app/call.end', { to: remoteUserId })
+  function rejectIncoming() {
+    const { remoteUserId, callRecordId } = callRef.current
+    if (remoteUserId) socketRef.current.send('/app/call.reject', { to: remoteUserId })
     dispatch(callEnded())
     cleanup()
   }

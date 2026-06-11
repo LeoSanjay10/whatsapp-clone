@@ -6,6 +6,7 @@ const initialState = {
   remoteUserId: null,
   remoteUserName: null,
   conversationId: null,
+  callRecordId: null,    // backend CallRecord id for history
   pendingSignals: [],    // [{ type: 'offer'|'answer', data: RTCSdpInit }]
 }
 
@@ -27,7 +28,11 @@ const callSlice = createSlice({
       state.remoteUserId = String(payload.to)
       state.remoteUserName = payload.toName
       state.conversationId = payload.conversationId
+      state.callRecordId = null
       state.pendingSignals = []
+    },
+    setCallRecordId(state, { payload }) {
+      state.callRecordId = payload
     },
     callAnswered(state, { payload }) {
       state.pendingSignals = [{ type: 'answer', data: payload.answer }]
@@ -51,6 +56,7 @@ export const {
   callActive,
   callEnded,
   clearSignals,
+  setCallRecordId,
 } = callSlice.actions
 
 export default callSlice.reducer

@@ -16,9 +16,9 @@ from sqlalchemy.orm import selectinload
 
 from backend.broker import broker
 from backend.db import AsyncSessionLocal
-from backend.models import (BlockedUser, Conversation, ConversationParticipant,
+from backend.models import (BlockedUser, CallRecord, Conversation, ConversationParticipant,
                              Group, Message, RefreshToken, StarredMessage, Status, StatusView, User)
-from backend.schemas import (AuthResponse, ConversationDto, CreateStatusRequest,
+from backend.schemas import (AuthResponse, CallRecordDto, ConversationDto, CreateStatusRequest,
                              LoginRequest, MessageDto, RegisterRequest, RefreshRequest,
                              LogoutRequest, StatusDto, TokenResponse, UpdateProfileRequest,
                              UserDto)
@@ -508,10 +508,7 @@ async def get_messages(
     query = (
         select(Message)
         .where(Message.conversation_id == conversation_id)
-        .options(
-            selectinload(Message.sender),
-            selectinload(Message.reply_to).selectinload(Message.sender),
-        )
+        .options(selectinload(Message.sender))
     )
     if before is not None:
         pivot = await db.get(Message, before)
@@ -522,7 +519,16 @@ async def get_messages(
     result = await db.execute(query)
     messages_list = list(reversed(result.scalars().all()))
 
-    # Fetch which messages are starred by current user
+    # Load reply-to messages in one IN query (avoids fragile self-referential selectinload)
+    reply_ids = [m.reply_to_id for m in messages_list if m.reply_to_id]
+    reply_map: Dict[str, Message] = {}
+    if reply_ids:
+        rr = await db.execute(
+            select(Message).where(Message.id.in_(reply_ids)).options(selectinload(Message.sender))
+        )
+        reply_map = {str(rm.id): rm for rm in rr.scalars().all()}
+
+    # Starred IDs for current user
     starred_r = await db.execute(
         select(StarredMessage.message_id).where(
             StarredMessage.user_id == current_user.id,
@@ -532,7 +538,11 @@ async def get_messages(
     starred_ids = {str(sid) for sid in starred_r.scalars().all()}
 
     return [
-        message_to_dto(m, starred=str(m.id) in starred_ids, reply_to_msg=m.reply_to)
+        message_to_dto(
+            m,
+            starred=str(m.id) in starred_ids,
+            reply_to_msg=reply_map.get(str(m.reply_to_id)) if m.reply_to_id else None,
+        )
         for m in messages_list
     ]
 
@@ -572,13 +582,21 @@ async def get_starred_messages(
             Message.conversation_id == conversation_id,
             StarredMessage.user_id == current_user.id,
         )
-        .options(
-            selectinload(Message.sender),
-            selectinload(Message.reply_to).selectinload(Message.sender),
-        )
+        .options(selectinload(Message.sender))
         .order_by(Message.created_at.desc())
     )
-    return [message_to_dto(m, starred=True, reply_to_msg=m.reply_to) for m in result.scalars().all()]
+    msgs = result.scalars().all()
+    reply_ids = [m.reply_to_id for m in msgs if m.reply_to_id]
+    reply_map: Dict[str, Message] = {}
+    if reply_ids:
+        rr = await db.execute(
+            select(Message).where(Message.id.in_(reply_ids)).options(selectinload(Message.sender))
+        )
+        reply_map = {str(rm.id): rm for rm in rr.scalars().all()}
+    return [
+        message_to_dto(m, starred=True, reply_to_msg=reply_map.get(str(m.reply_to_id)) if m.reply_to_id else None)
+        for m in msgs
+    ]
 
 
 @app.post('/api/conversations/{conversation_id}/read', status_code=status.HTTP_204_NO_CONTENT)
@@ -1007,3 +1025,137 @@ async def serve_avatar(filename: str) -> FileResponse:
     if not path.exists():
         raise HTTPException(404, 'Not found')
     return FileResponse(str(path))
+
+
+# ---------------------------------------------------------------------------
+# Call History
+# ---------------------------------------------------------------------------
+
+def call_to_dto(rec: CallRecord) -> CallRecordDto:
+    return CallRecordDto(
+        id=rec.id,
+        callerId=rec.caller_id,
+        callerName=rec.caller.username,
+        callerPicture=rec.caller.profile_picture,
+        calleeId=rec.callee_id,
+        calleeName=rec.callee.username,
+        calleePicture=rec.callee.profile_picture,
+        type=rec.type,
+        status=rec.status,
+        durationSeconds=rec.duration_seconds,
+        createdAt=rec.created_at,
+    )
+
+
+@app.get('/api/calls', response_model=List[CallRecordDto])
+async def list_calls(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[CallRecordDto]:
+    result = await db.execute(
+        select(CallRecord)
+        .where(
+            or_(CallRecord.caller_id == current_user.id, CallRecord.callee_id == current_user.id)
+        )
+        .options(
+            selectinload(CallRecord.caller),
+            selectinload(CallRecord.callee),
+        )
+        .order_by(CallRecord.created_at.desc())
+        .limit(100)
+    )
+    return [call_to_dto(r) for r in result.scalars().all()]
+
+
+@app.post('/api/calls', response_model=CallRecordDto, status_code=status.HTTP_201_CREATED)
+async def create_call(
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CallRecordDto:
+    callee_id_raw = body.get('calleeId')
+    call_type = body.get('type', 'audio')
+    if not callee_id_raw:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'calleeId required')
+    callee_uuid = uuid.UUID(str(callee_id_raw))
+    callee = await db.get(User, callee_uuid)
+    if callee is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Callee not found')
+    rec = CallRecord(caller_id=current_user.id, callee_id=callee_uuid, type=call_type, status='initiated')
+    db.add(rec)
+    await db.commit()
+    await db.refresh(rec)
+    # Manually build DTO since relationships aren't loaded after refresh
+    return CallRecordDto(
+        id=rec.id,
+        callerId=current_user.id,
+        callerName=current_user.username,
+        callerPicture=current_user.profile_picture,
+        calleeId=callee_uuid,
+        calleeName=callee.username,
+        calleePicture=callee.profile_picture,
+        type=rec.type,
+        status=rec.status,
+        durationSeconds=None,
+        createdAt=rec.created_at,
+    )
+
+
+@app.patch('/api/calls/{call_id}')
+async def update_call(
+    call_id: uuid.UUID,
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    rec = await db.get(CallRecord, call_id)
+    if rec is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Call record not found')
+    if rec.caller_id != current_user.id and rec.callee_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Not your call')
+    if 'status' in body:
+        rec.status = body['status']
+    if 'durationSeconds' in body:
+        rec.duration_seconds = body['durationSeconds']
+    await db.commit()
+    return {'ok': True}
+
+
+# ---------------------------------------------------------------------------
+# AI Chat (Groq)
+# ---------------------------------------------------------------------------
+
+@app.post('/api/ai/chat')
+async def ai_chat(
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    import httpx
+    groq_key = os.getenv('GROQ_API_KEY', '')
+    if not groq_key:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, 'AI not configured — set GROQ_API_KEY env var')
+    messages = body.get('messages', [])
+    if not messages:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'messages required')
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            r = await client.post(
+                'https://api.groq.com/openai/v1/chat/completions',
+                headers={
+                    'Authorization': f'Bearer {groq_key}',
+                    'Content-Type': 'application/json',
+                },
+                json={
+                    'model': 'llama-3.1-8b-instant',
+                    'messages': messages,
+                    'temperature': 0.7,
+                    'max_tokens': 1024,
+                },
+            )
+        data = r.json()
+        if 'error' in data:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, data['error'].get('message', 'Groq error'))
+        reply = data['choices'][0]['message']['content']
+        return {'reply': reply}
+    except httpx.TimeoutException:
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, 'AI request timed out')

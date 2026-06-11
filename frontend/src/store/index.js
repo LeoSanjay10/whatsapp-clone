@@ -7,6 +7,7 @@ import callReducer from './slices/callSlice'
 import themeReducer from './slices/themeSlice'
 import statusReducer from './slices/statusSlice'
 import blockReducer from './slices/blockSlice'
+import callHistoryReducer from './slices/callHistorySlice'
 
 export const store = configureStore({
   reducer: {
@@ -18,5 +19,6 @@ export const store = configureStore({
     theme: themeReducer,
     status: statusReducer,
     block: blockReducer,
+    callHistory: callHistoryReducer,
   },
 })

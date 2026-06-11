@@ -19,6 +19,14 @@ export const chatService = {
   getConversationMedia: (id) => client.get(`/conversations/${id}/media`).then((r) => r.data),
   getStarredMessages: (id) => client.get(`/conversations/${id}/starred`).then((r) => r.data),
 
+  // Calls
+  listCalls: () => client.get('/calls').then((r) => r.data),
+  createCall: (body) => client.post('/calls', body).then((r) => r.data),
+  updateCall: (id, body) => client.patch(`/calls/${id}`, body).then((r) => r.data),
+
+  // AI
+  aiChat: (messages) => client.post('/ai/chat', { messages }).then((r) => r.data),
+
   // Users
   searchUsers: (q) => client.get('/users/search', { params: { q } }).then((r) => r.data),
   listBlockedUsers: () => client.get('/users/blocked').then((r) => r.data),

@@ -5,6 +5,7 @@ import ChatArea from '../../components/chat/ChatArea'
 import { fetchConversations, openConversation } from '../../store/slices/chatSlice'
 import { fetchBlockedUsers } from '../../store/slices/blockSlice'
 import { fetchStatuses } from '../../store/slices/statusSlice'
+import { fetchCallHistory } from '../../store/slices/callHistorySlice'
 
 export default function HomePage() {
   const dispatch = useDispatch()
@@ -16,6 +17,7 @@ export default function HomePage() {
     dispatch(fetchConversations())
     dispatch(fetchBlockedUsers())
     dispatch(fetchStatuses())
+    dispatch(fetchCallHistory())
   }, [dispatch])
 
   return (

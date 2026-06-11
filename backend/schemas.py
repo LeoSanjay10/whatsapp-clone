@@ -111,3 +111,17 @@ class CreateStatusRequest(BaseModel):
     mediaUrl: Optional[str] = None
     bgColor: Optional[str] = '#1f2c33'
     caption: Optional[str] = Field(default=None, max_length=300)
+
+
+class CallRecordDto(BaseModel):
+    id: UUID
+    callerId: UUID
+    callerName: str
+    callerPicture: Optional[str] = None
+    calleeId: UUID
+    calleeName: str
+    calleePicture: Optional[str] = None
+    type: str
+    status: str
+    durationSeconds: Optional[int] = None
+    createdAt: datetime

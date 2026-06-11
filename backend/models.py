@@ -190,3 +190,18 @@ class BlockedUser(Base):
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     blocked_user = relationship('User', foreign_keys=[blocked_id])
+
+
+class CallRecord(Base):
+    __tablename__ = 'call_records'
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    caller_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    callee_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    type = Column(String(10), nullable=False)           # 'audio' | 'video'
+    status = Column(String(10), nullable=False, default='initiated')  # 'answered' | 'missed' | 'declined'
+    duration_seconds = Column(Integer, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    caller = relationship('User', foreign_keys=[caller_id])
+    callee = relationship('User', foreign_keys=[callee_id])
