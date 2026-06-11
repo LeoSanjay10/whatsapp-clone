@@ -32,8 +32,8 @@ export default function MessageContainer({ messages = [], isGroup, typing = fals
     <div className="flex-1 overflow-y-auto py-3 wa-chat-bg">
       {days.map((day) => (
         <div key={day.key}>
-          <div className="flex justify-center my-3">
-            <span className="bg-wa-panel-header text-wa-text-secondary text-xs px-3 py-1.5 rounded-lg shadow-sm uppercase">
+          <div className="flex justify-center my-4">
+            <span className="bg-[#182229] text-wa-text-secondary text-[12.5px] px-3 py-1 rounded-lg shadow-sm select-none">
               {day.label}
             </span>
           </div>
