@@ -81,6 +81,12 @@ class StompBroker:
             )
             session.send(frame)
 
+    def is_user_online(self, user_id: str) -> bool:
+        return any(
+            meta.get('user_id') == user_id
+            for meta in self.session_meta.values()
+        )
+
     async def send(self, session: Session, command: str, headers: Dict[str, str], body: str = '') -> None:
         frame = build_stomp_frame(command, headers, body)
         session.send(frame)

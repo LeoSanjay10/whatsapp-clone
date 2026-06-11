@@ -8,12 +8,12 @@ from aiohttp import web
 from jose import JWTError, jwt
 from sockjs import add_endpoint
 from sockjs.protocol import MsgType, OPEN_MESSAGE, CLOSED_MESSAGE, SockjsMessage
-from sqlalchemy import select
+from sqlalchemy import select, update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.broker import broker, build_stomp_frame
 from backend.db import AsyncSessionLocal
-from backend.models import User
+from backend.models import ConversationParticipant, Message, User
 from backend.ws_utils import parse_json_body, parse_stomp_frame
 
 JWT_SECRET = os.getenv('JWT_SECRET', 'change-me-to-a-long-random-base64-secret')
@@ -81,6 +81,42 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
         subscription_id = headers.get('id', str(uuid.uuid4()))
         if destination:
             await broker.subscribe(session, destination, subscription_id)
+            # When a user subscribes to a conversation topic, upgrade any 'sent'
+            # messages (from others) to 'delivered' and notify those senders.
+            if destination.startswith('/topic/conversation.'):
+                conv_id_str = destination[len('/topic/conversation.'):]
+                try:
+                    conv_uuid = uuid.UUID(conv_id_str)
+                    user_id = meta.get('user_id')
+                    async with AsyncSessionLocal() as db:
+                        res = await db.execute(
+                            select(Message).where(
+                                Message.conversation_id == conv_uuid,
+                                Message.sender_id != uuid.UUID(user_id),
+                                Message.status == 'sent',
+                                Message.deleted_for_everyone == False,
+                            )
+                        )
+                        msgs = res.scalars().all()
+                        sender_to_ids: dict = {}
+                        for msg in msgs:
+                            msg.status = 'delivered'
+                            sender_to_ids.setdefault(str(msg.sender_id), []).append(str(msg.id))
+                        await db.commit()
+                    for sender_id, msg_ids in sender_to_ids.items():
+                        await broker.broadcast(
+                            f'/topic/user.{sender_id}',
+                            {
+                                'event': 'MESSAGE_STATUS',
+                                'payload': {
+                                    'conversationId': conv_id_str,
+                                    'messageIds': msg_ids,
+                                    'status': 'delivered',
+                                },
+                            },
+                        )
+                except (ValueError, Exception):
+                    pass
         return
 
     if command == 'UNSUBSCRIBE':

@@ -129,6 +129,24 @@ const chatSlice = createSlice({
       const ci = state.conversations.findIndex(c => String(c.id) === key)
       if (ci !== -1) state.conversations[ci].lastMessage = null
     },
+    updateMessageStatus(state, { payload: { conversationId, messageIds, status } }) {
+      const key = String(conversationId)
+      const msgs = state.messagesById[key]
+      if (msgs) {
+        const idSet = new Set(messageIds.map(String))
+        msgs.forEach((m, i) => {
+          if (idSet.has(String(m.id))) msgs[i] = { ...m, status }
+        })
+      }
+      // Update lastMessage status in conversation list
+      const ci = state.conversations.findIndex((c) => String(c.id) === key)
+      if (ci !== -1) {
+        const lm = state.conversations[ci].lastMessage
+        if (lm && messageIds.map(String).includes(String(lm.id))) {
+          state.conversations[ci].lastMessage = { ...lm, status }
+        }
+      }
+    },
     deleteMessageLocal(state, { payload: { messageId, conversationId } }) {
       const key = String(conversationId)
       if (state.messagesById[key]) {
@@ -213,6 +231,7 @@ export const {
   setConversationPinned, setConversationArchived, setConversationFavourite,
   setConversationUnreadCount, clearConversationMessages, removeConversation,
   updateMessageContent,
+  updateMessageStatus,
   deleteMessageLocal,
   markMessageDeletedForEveryone,
 } = chatSlice.actions

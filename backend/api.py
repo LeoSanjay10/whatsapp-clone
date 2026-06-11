@@ -699,7 +699,38 @@ async def mark_read(
     last_message = await load_last_message(db, conversation_id)
     if last_message:
         participant.last_read_message_id = last_message.id
+
+    # Mark all unread messages sent by others as 'read' and notify their senders
+    unread_res = await db.execute(
+        select(Message).where(
+            Message.conversation_id == conversation_id,
+            Message.sender_id != current_user.id,
+            Message.status != 'read',
+            Message.deleted_for_everyone == False,
+        )
+    )
+    unread_msgs = unread_res.scalars().all()
+    sender_to_msgs: dict = {}
+    for msg in unread_msgs:
+        msg.status = 'read'
+        sender_id = str(msg.sender_id)
+        sender_to_msgs.setdefault(sender_id, []).append(str(msg.id))
+
     await db.commit()
+
+    # Broadcast MESSAGE_STATUS to each sender via their personal topic
+    for sender_id, msg_ids in sender_to_msgs.items():
+        await broker.broadcast(
+            f'/topic/user.{sender_id}',
+            {
+                'event': 'MESSAGE_STATUS',
+                'payload': {
+                    'conversationId': str(conversation_id),
+                    'messageIds': msg_ids,
+                    'status': 'read',
+                },
+            },
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -769,6 +800,28 @@ async def send_message(
         isForwarded=is_forwarded,
         createdAt=message.created_at, tempId=temp_id,
     )
+
+    # Upgrade to 'delivered' if ANY recipient is currently connected
+    other_user_ids = [str(p.user_id) for p in (await db.execute(
+        select(ConversationParticipant).where(
+            ConversationParticipant.conversation_id == conversation_id,
+            ConversationParticipant.user_id != current_user.id,
+        )
+    )).scalars().all()]
+
+    if any(broker.is_user_online(uid) for uid in other_user_ids):
+        message.status = 'delivered'
+        await db.commit()
+        dto = MessageDto(
+            id=dto.id, conversationId=dto.conversationId,
+            senderId=dto.senderId, senderName=dto.senderName,
+            content=dto.content, type=dto.type, status='delivered',
+            replyToId=dto.replyToId,
+            replyToContent=dto.replyToContent, replyToSenderName=dto.replyToSenderName,
+            replyToType=dto.replyToType,
+            edited=dto.edited, isForwarded=dto.isForwarded,
+            createdAt=dto.createdAt, tempId=dto.tempId,
+        )
 
     await broker.broadcast(
         f'/topic/conversation.{conversation_id}',

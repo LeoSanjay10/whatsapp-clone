@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useCallback } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
 import { socketService } from '../services/socketService'
-import { receiveMessage, updateMessageContent, markMessageDeletedForEveryone } from '../store/slices/chatSlice'
+import { receiveMessage, updateMessageContent, updateMessageStatus, markMessageDeletedForEveryone } from '../store/slices/chatSlice'
 import { setOnline, setTyping } from '../store/slices/presenceSlice'
 import { callIncoming, callAnswered, callEnded } from '../store/slices/callSlice'
 import { receiveGroupInvite } from '../store/slices/groupCallSlice'
@@ -85,6 +85,13 @@ export function SocketProvider({ children }) {
           break
         case 'GROUP_CALL_ICE':
           window.dispatchEvent(new CustomEvent('group_call:ice', { detail: payload }))
+          break
+        case 'MESSAGE_STATUS':
+          dispatch(updateMessageStatus({
+            conversationId: payload.conversationId,
+            messageIds: payload.messageIds,
+            status: payload.status,
+          }))
           break
         default:
           break
