@@ -47,12 +47,54 @@ async def authenticate_stomp(headers: dict[str, str]) -> User:
     raise web.HTTPUnauthorized(text='Authentication failed')
 
 
+async def _broadcast_presence(user_id: str, event: str, extra: dict | None = None) -> None:
+    """Find all conversations the user is in and broadcast a presence event to each."""
+    try:
+        async with AsyncSessionLocal() as db:
+            res = await db.execute(
+                select(ConversationParticipant.conversation_id).where(
+                    ConversationParticipant.user_id == uuid.UUID(user_id)
+                )
+            )
+            conv_ids = [str(row[0]) for row in res.all()]
+        payload = {'userId': user_id, **(extra or {})}
+        for conv_id in conv_ids:
+            await broker.broadcast(
+                f'/topic/conversation.{conv_id}',
+                {'event': event, 'payload': payload},
+            )
+    except Exception:
+        pass
+
+
+async def _handle_user_offline(user_id: str) -> None:
+    """Set user offline in DB and broadcast USER_OFFLINE if no sessions remain."""
+    if broker.is_user_online(user_id):
+        return  # user still has other active sessions
+    try:
+        last_seen_iso = None
+        async with AsyncSessionLocal() as db:
+            user_obj = await db.get(User, uuid.UUID(user_id))
+            if user_obj:
+                user_obj.online_status = False
+                user_obj.last_seen = datetime.utcnow()
+                await db.commit()
+                last_seen_iso = user_obj.last_seen.isoformat()
+        await _broadcast_presence(user_id, 'USER_OFFLINE', {'lastSeen': last_seen_iso})
+    except Exception:
+        pass
+
+
 async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
     if msg.type == MsgType.OPEN:
         return
 
     if msg.type == MsgType.CLOSED:
+        meta = broker.session_meta.get(session.id, {})
+        user_id = meta.get('user_id')
         await broker.unregister_session(session)
+        if user_id:
+            await _handle_user_offline(user_id)
         return
 
     if msg.type != MsgType.MESSAGE or not isinstance(msg.data, str):
@@ -70,6 +112,16 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
             return
         await broker.register_session(session, str(user.id), user.username)
         session.send(build_stomp_frame('CONNECTED', {'version': '1.2'}))
+        # Mark online in DB and notify conversation partners
+        try:
+            async with AsyncSessionLocal() as db:
+                user_obj = await db.get(User, user.id)
+                if user_obj:
+                    user_obj.online_status = True
+                    await db.commit()
+        except Exception:
+            pass
+        await _broadcast_presence(str(user.id), 'USER_ONLINE')
         return
 
     if session.id not in broker.session_meta:
@@ -87,7 +139,7 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
                 conv_id_str = destination[len('/topic/conversation.'):]
                 try:
                     conv_uuid = uuid.UUID(conv_id_str)
-                    user_id = meta.get('user_id')
+                    user_id = broker.session_meta.get(session.id, {}).get('user_id')
                     async with AsyncSessionLocal() as db:
                         res = await db.execute(
                             select(Message).where(
@@ -126,8 +178,12 @@ async def stomp_handler(manager, session, msg: SockjsMessage) -> None:
         return
 
     if command == 'DISCONNECT':
+        meta2 = broker.session_meta.get(session.id, {})
+        user_id2 = meta2.get('user_id')
         await broker.unregister_session(session)
         session.close()
+        if user_id2:
+            await _handle_user_offline(user_id2)
         return
 
     if command == 'SEND':

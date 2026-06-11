@@ -53,6 +53,10 @@ export function SocketProvider({ children }) {
         dispatch(updateMessageContent({ messageId: payload.id, conversationId: payload.conversationId, content: payload.content }))
       } else if (event === 'MESSAGE_DELETED') {
         dispatch(markMessageDeletedForEveryone({ messageId: payload.messageId, conversationId: payload.conversationId }))
+      } else if (event === 'USER_ONLINE') {
+        dispatch(setOnline({ userId: String(payload.userId), online: true }))
+      } else if (event === 'USER_OFFLINE') {
+        dispatch(setOnline({ userId: String(payload.userId), online: false, lastSeen: payload.lastSeen }))
       }
     })
     if (typeof unsub === 'function') convSubsRef.current.set(convId, unsub)

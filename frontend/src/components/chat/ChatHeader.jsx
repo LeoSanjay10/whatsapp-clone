@@ -23,6 +23,8 @@ export default function ChatHeader({
   const { title, avatar, online, lastSeen, type, members, id, otherUser, muted } = conversation
   const blockedIds = useSelector((s) => s.block.blockedIds)
   const isBlocked = otherUser?.id ? blockedIds.includes(String(otherUser.id)) : false
+  const liveOnline = useSelector((s) => s.presence.online[String(otherUser?.id)])
+  const liveLastSeen = useSelector((s) => s.presence.lastSeen[String(otherUser?.id)])
 
   const searchInputRef = useRef(null)
   const menuRef = useRef(null)
@@ -35,12 +37,18 @@ export default function ChatHeader({
     return () => document.removeEventListener('mousedown', handler)
   }, [showMenu])
 
+  // Use live presence if we've received a socket event, else fall back to initial fetch value
+  const isOnline = type === 'direct' && otherUser?.id
+    ? (liveOnline !== undefined ? liveOnline : online)
+    : false
+  const effectiveLastSeen = liveLastSeen || lastSeen
+
   const subtitle = type === 'group'
     ? (members?.length ? `${members.length} members` : 'Group')
-    : online
+    : isOnline
       ? 'online'
-      : lastSeen
-        ? `last seen today at ${formatTime(lastSeen)}`
+      : effectiveLastSeen
+        ? `last seen today at ${formatTime(effectiveLastSeen)}`
         : ''
 
   const startCall = (callType) => {
@@ -107,7 +115,11 @@ export default function ChatHeader({
             <Avatar name={title} src={avatar} size={40} />
             <div className="flex-1 min-w-0">
               <div className="text-wa-text text-[16px] truncate">{title}</div>
-              {subtitle && <div className="text-xs text-wa-text-secondary truncate">{subtitle}</div>}
+              {subtitle && (
+                <div className={`text-xs truncate ${isOnline ? 'text-wa-text' : 'text-wa-text-secondary'}`}>
+                  {subtitle}
+                </div>
+              )}
             </div>
           </button>
           <div className="flex items-center gap-1 text-wa-text-secondary">

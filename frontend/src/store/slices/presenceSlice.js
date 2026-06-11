@@ -1,11 +1,15 @@
-// [SCAFFOLD] Online users + typing maps, fed by socket events (phase 4).
 import { createSlice } from '@reduxjs/toolkit'
 
 const presenceSlice = createSlice({
   name: 'presence',
-  initialState: { online: {}, typing: {} }, // online[userId]=bool, typing[convId]=Set-like map
+  initialState: { online: {}, typing: {}, lastSeen: {} },
   reducers: {
-    setOnline(state, { payload }) { state.online[payload.userId] = payload.online },
+    setOnline(state, { payload }) {
+      state.online[payload.userId] = payload.online
+      if (!payload.online && payload.lastSeen) {
+        state.lastSeen[payload.userId] = payload.lastSeen
+      }
+    },
     setTyping(state, { payload }) {
       const { conversationId, userId, typing } = payload
       state.typing[conversationId] = state.typing[conversationId] || {}

@@ -26,6 +26,8 @@ class LogoutRequest(BaseModel):
 class UpdateProfileRequest(BaseModel):
     about: Optional[str] = Field(default=None, max_length=139)
     username: Optional[str] = Field(default=None, min_length=3, max_length=50)
+    email: Optional[EmailStr] = None
+    remove_picture: Optional[bool] = None
 
 
 class UserDto(BaseModel):

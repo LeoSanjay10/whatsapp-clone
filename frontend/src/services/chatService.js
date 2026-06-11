@@ -41,6 +41,7 @@ export const chatService = {
 
   // Profile
   updateProfile: (body) => client.patch('/auth/me', body).then((r) => r.data),
+  removeAvatar: () => client.patch('/auth/me', { remove_picture: true }).then((r) => r.data),
 
   // Groups
   createGroup: (body) => client.post('/groups', body).then((r) => r.data),

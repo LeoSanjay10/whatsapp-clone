@@ -256,6 +256,15 @@ async def update_profile(
         if clash.scalars().first():
             raise HTTPException(status.HTTP_409_CONFLICT, 'Username already taken')
         current_user.username = body.username
+    if body.email is not None:
+        clash = await db.execute(
+            select(User).where(User.email == body.email, User.id != current_user.id)
+        )
+        if clash.scalars().first():
+            raise HTTPException(status.HTTP_409_CONFLICT, 'Email already in use')
+        current_user.email = body.email
+    if body.remove_picture:
+        current_user.profile_picture = None
     await db.commit()
     await db.refresh(current_user)
     return user_to_dto(current_user)
