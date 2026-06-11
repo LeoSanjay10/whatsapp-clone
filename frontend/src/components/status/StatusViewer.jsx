@@ -84,17 +84,30 @@ export default function StatusViewer({ groups, startGroupIndex = 0, onClose }) {
     return () => clearInterval(timerRef.current)
   }, [status?.id, paused, goNext, duration])
 
+  // Must be above the early return so hooks count never changes between renders
+  useEffect(() => {
+    if (!groups || groups.length === 0) { onClose(); return }
+    const g = groups[groupIdx]
+    if (!g) {
+      setGroupIdx(Math.min(groupIdx, groups.length - 1))
+      setItemIdx(0)
+      return
+    }
+    if (itemIdx >= g.statuses.length) {
+      setItemIdx(Math.max(0, g.statuses.length - 1))
+    }
+  }, [groups])
+
   if (!group || !status) return null
 
   const handleDelete = async () => {
     await dispatch(deleteStatus(status.id))
-    goNext()
   }
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col">
       {/* Progress bars */}
-      <div className="absolute top-0 left-0 right-0 z-10 flex gap-1 p-2">
+      <div className="absolute top-0 left-0 right-0 z-30 flex gap-1 p-2">
         {group.statuses.map((s, i) => (
           <div key={s.id} className="flex-1 h-[2px] bg-white/30 rounded-full overflow-hidden">
             <div
@@ -108,7 +121,7 @@ export default function StatusViewer({ groups, startGroupIndex = 0, onClose }) {
       </div>
 
       {/* Header */}
-      <div className="absolute top-6 left-0 right-0 z-10 flex items-center gap-3 px-4 pt-2">
+      <div className="absolute top-6 left-0 right-0 z-30 flex items-center gap-3 px-4 pt-2">
         <Avatar name={group.username} src={group.profilePicture} size={40} />
         <div className="flex-1 min-w-0">
           <p className="text-white font-medium text-sm truncate">{group.username}</p>
@@ -167,13 +180,13 @@ export default function StatusViewer({ groups, startGroupIndex = 0, onClose }) {
 
       {/* Caption */}
       {status.caption && (
-        <div className="absolute bottom-16 left-0 right-0 z-10 px-6">
+        <div className="absolute bottom-16 left-0 right-0 z-30 px-6">
           <p className="text-white text-sm text-center drop-shadow">{status.caption}</p>
         </div>
       )}
 
       {/* Bottom bar */}
-      <div className="absolute bottom-0 left-0 right-0 z-10 px-4 pb-4">
+      <div className="absolute bottom-0 left-0 right-0 z-30 px-4 pb-4">
         {isOwn ? (
           <button
             onClick={() => setShowViewers((v) => !v)}

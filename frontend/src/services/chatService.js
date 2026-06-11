@@ -68,4 +68,16 @@ export const chatService = {
     form.append('file', file, file.name)
     return client.post('/uploads/avatar', form).then((r) => r.data)
   },
+  uploadDocument: (file) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return client.post('/uploads/document', form).then((r) => r.data)
+  },
+  uploadAudioFile: (file) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return client.post('/uploads/voice', form).then((r) => r.data)
+  },
+  voteOnPoll: (messageId, optionIndex) =>
+    client.post(`/messages/${messageId}/poll/vote`, { optionIndex }).then((r) => r.data),
 }

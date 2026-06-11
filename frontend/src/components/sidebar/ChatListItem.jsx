@@ -14,11 +14,15 @@ function StatusTick({ status }) {
 
 function lastMsgPreview(msg) {
   if (!msg) return ''
+  if (msg.type === 'deleted' || msg.deletedForEveryone) return '🚫 This message was deleted'
   switch (msg.type) {
     case 'image': return '📷 Photo'
     case 'video': return '🎥 Video'
     case 'voice': return '🎤 Voice message'
     case 'sticker': return '🎭 Sticker'
+    case 'document': { try { return '📄 ' + JSON.parse(msg.content).fileName } catch { return '📄 Document' } }
+    case 'audio_file': { try { return '🎵 ' + JSON.parse(msg.content).fileName } catch { return '🎵 Audio' } }
+    case 'poll': { try { return '📊 ' + JSON.parse(msg.content).question } catch { return '📊 Poll' } }
     default: return msg.content || ''
   }
 }

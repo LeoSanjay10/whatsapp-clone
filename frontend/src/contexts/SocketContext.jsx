@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useCallback } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
 import { socketService } from '../services/socketService'
-import { receiveMessage } from '../store/slices/chatSlice'
+import { receiveMessage, updateMessageContent, markMessageDeletedForEveryone } from '../store/slices/chatSlice'
 import { setOnline, setTyping } from '../store/slices/presenceSlice'
 import { callIncoming, callAnswered, callEnded } from '../store/slices/callSlice'
 import { receiveGroupInvite } from '../store/slices/groupCallSlice'
@@ -49,6 +49,10 @@ export function SocketProvider({ children }) {
         window.dispatchEvent(new CustomEvent('group_call:join', { detail: payload }))
       } else if (event === 'GROUP_CALL_LEAVE') {
         window.dispatchEvent(new CustomEvent('group_call:leave', { detail: payload }))
+      } else if (event === 'POLL_UPDATED') {
+        dispatch(updateMessageContent({ messageId: payload.id, conversationId: payload.conversationId, content: payload.content }))
+      } else if (event === 'MESSAGE_DELETED') {
+        dispatch(markMessageDeletedForEveryone({ messageId: payload.messageId, conversationId: payload.conversationId }))
       }
     })
     if (typeof unsub === 'function') convSubsRef.current.set(convId, unsub)

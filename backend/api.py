@@ -35,6 +35,8 @@ MEDIA_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'media'
 MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 AVATAR_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'avatars'
 AVATAR_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+DOCUMENT_UPLOAD_DIR = Path(__file__).parent / 'uploads' / 'documents'
+DOCUMENT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI()
 app.add_middleware(
@@ -790,14 +792,116 @@ async def send_message(
     return dto
 
 
+@app.post('/api/messages/{message_id}/poll/vote', status_code=status.HTTP_200_OK)
+async def vote_on_poll(
+    message_id: uuid.UUID,
+    body: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    import json as _json
+    res = await db.execute(
+        select(Message).where(Message.id == message_id).options(selectinload(Message.sender))
+    )
+    message = res.scalars().first()
+    if not message:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Message not found')
+    if message.type != 'poll':
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Not a poll message')
+
+    option_index = body.get('optionIndex')
+    if option_index is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'optionIndex required')
+
+    try:
+        poll_data = _json.loads(message.content or '{}')
+    except Exception:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Invalid poll data')
+
+    votes = poll_data.get('votes', {})
+    allow_multiple = poll_data.get('allowMultiple', False)
+    uid = str(current_user.id)
+
+    current = votes.get(uid, [])
+    if not isinstance(current, list):
+        current = [current]  # migrate old single-value format
+
+    if allow_multiple:
+        if option_index in current:
+            current = [i for i in current if i != option_index]
+        else:
+            current = current + [option_index]
+        if current:
+            votes[uid] = current
+        else:
+            votes.pop(uid, None)
+    else:
+        if current == [option_index]:
+            votes.pop(uid, None)
+        else:
+            votes[uid] = [option_index]
+
+    poll_data['votes'] = votes
+    message.content = _json.dumps(poll_data)
+    await db.commit()
+
+    await broker.broadcast(
+        f'/topic/conversation.{message.conversation_id}',
+        {
+            'event': 'POLL_UPDATED',
+            'payload': {
+                'id': str(message.id),
+                'conversationId': str(message.conversation_id),
+                'content': message.content,
+            },
+        },
+    )
+    return {'content': message.content}
+
+
 @app.patch('/api/messages/{message_id}')
 async def edit_message(message_id: uuid.UUID) -> JSONResponse:
     return JSONResponse(status_code=501, content={'message': 'Not implemented'})
 
 
-@app.delete('/api/messages/{message_id}')
-async def delete_message(message_id: uuid.UUID) -> JSONResponse:
-    return JSONResponse(status_code=501, content={'message': 'Not implemented'})
+@app.delete('/api/messages/{message_id}', status_code=status.HTTP_200_OK)
+async def delete_message(
+    message_id: uuid.UUID,
+    scope: str = 'me',
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    res = await db.execute(
+        select(Message).where(Message.id == message_id).options(selectinload(Message.sender))
+    )
+    message = res.scalars().first()
+    if not message:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Message not found')
+
+    # Only the sender can delete for everyone
+    if scope == 'everyone' and message.sender_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Only the sender can delete for everyone')
+
+    if scope == 'everyone':
+        message.deleted_for_everyone = True
+        message.content = None
+        await db.commit()
+        await broker.broadcast(
+            f'/topic/conversation.{message.conversation_id}',
+            {
+                'event': 'MESSAGE_DELETED',
+                'payload': {
+                    'messageId': str(message.id),
+                    'conversationId': str(message.conversation_id),
+                    'scope': 'everyone',
+                },
+            },
+        )
+        return {'scope': 'everyone', 'messageId': str(message.id)}
+    else:
+        # "Delete for me" — just remove from this user's view; no broadcast needed
+        await db.commit()
+        return {'scope': 'me', 'messageId': str(message.id)}
 
 
 @app.post('/api/messages/{message_id}/star')
@@ -1038,6 +1142,7 @@ _ALLOWED_AUDIO_EXTS = {'.webm', '.ogg', '.mp4', '.m4a', '.wav', '.mp3'}
 _ALLOWED_MEDIA_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.mp4', '.mov', '.avi', '.mkv', '.webm'}
 _ALLOWED_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
 _VIDEO_EXTS = {'.mp4', '.mov', '.avi', '.mkv', '.webm'}
+_ALLOWED_DOC_EXTS = {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.zip', '.rar'}
 
 
 @app.post('/api/uploads/voice')
@@ -1117,6 +1222,37 @@ async def serve_avatar(filename: str) -> FileResponse:
     if not path.exists():
         raise HTTPException(404, 'Not found')
     return FileResponse(str(path))
+
+
+@app.post('/api/uploads/document')
+async def upload_document(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, str]:
+    original_name = Path(file.filename or 'file').name
+    ext = Path(original_name).suffix.lower()
+    if ext not in _ALLOWED_DOC_EXTS:
+        raise HTTPException(400, 'Unsupported file type')
+    content = await file.read()
+    if len(content) > 100 * 1024 * 1024:
+        raise HTTPException(413, 'File too large (max 100 MB)')
+    stored_name = f'{uuid.uuid4()}{ext}'
+    (DOCUMENT_UPLOAD_DIR / stored_name).write_bytes(content)
+    return {
+        'url': f'/api/uploads/documents/{stored_name}',
+        'fileName': original_name,
+        'fileSize': len(content),
+    }
+
+
+@app.get('/api/uploads/documents/{filename}')
+async def serve_document(filename: str) -> FileResponse:
+    if '/' in filename or '\\' in filename or '..' in filename:
+        raise HTTPException(400, 'Invalid filename')
+    path = DOCUMENT_UPLOAD_DIR / filename
+    if not path.exists():
+        raise HTTPException(404, 'Not found')
+    return FileResponse(str(path), filename=filename)
 
 
 # ---------------------------------------------------------------------------

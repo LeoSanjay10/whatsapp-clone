@@ -129,6 +129,45 @@ const chatSlice = createSlice({
       const ci = state.conversations.findIndex(c => String(c.id) === key)
       if (ci !== -1) state.conversations[ci].lastMessage = null
     },
+    deleteMessageLocal(state, { payload: { messageId, conversationId } }) {
+      const key = String(conversationId)
+      if (state.messagesById[key]) {
+        state.messagesById[key] = state.messagesById[key].filter(
+          (m) => String(m.id) !== String(messageId)
+        )
+      }
+      const ci = state.conversations.findIndex((c) => String(c.id) === key)
+      if (ci !== -1 && String(state.conversations[ci].lastMessage?.id) === String(messageId)) {
+        const msgs = state.messagesById[key]
+        state.conversations[ci].lastMessage = msgs?.length ? msgs[msgs.length - 1] : null
+      }
+    },
+    markMessageDeletedForEveryone(state, { payload: { messageId, conversationId } }) {
+      const key = String(conversationId)
+      const msgs = state.messagesById[key]
+      if (msgs) {
+        const idx = msgs.findIndex((m) => String(m.id) === String(messageId))
+        if (idx !== -1) {
+          msgs[idx] = { ...msgs[idx], content: null, type: 'deleted', deletedForEveryone: true }
+        }
+      }
+      const ci = state.conversations.findIndex((c) => String(c.id) === key)
+      if (ci !== -1 && String(state.conversations[ci].lastMessage?.id) === String(messageId)) {
+        state.conversations[ci].lastMessage = {
+          ...state.conversations[ci].lastMessage,
+          content: null,
+          type: 'deleted',
+        }
+      }
+    },
+    updateMessageContent(state, { payload: { messageId, conversationId, content } }) {
+      const key = String(conversationId)
+      const msgs = state.messagesById[key]
+      if (msgs) {
+        const idx = msgs.findIndex((m) => String(m.id) === String(messageId))
+        if (idx !== -1) msgs[idx] = { ...msgs[idx], content }
+      }
+    },
     removeConversation(state, { payload: conversationId }) {
       const key = String(conversationId)
       state.conversations = state.conversations.filter(c => String(c.id) !== key)
@@ -173,6 +212,9 @@ export const {
   markConversationRead, prependConversation, setConversationMuted,
   setConversationPinned, setConversationArchived, setConversationFavourite,
   setConversationUnreadCount, clearConversationMessages, removeConversation,
+  updateMessageContent,
+  deleteMessageLocal,
+  markMessageDeletedForEveryone,
 } = chatSlice.actions
 
 export default chatSlice.reducer

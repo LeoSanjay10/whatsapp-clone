@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { fetchStatuses } from '../../store/slices/statusSlice'
 import Avatar from '../common/Avatar'
@@ -21,7 +21,8 @@ export default function StatusPanel({ onClose }) {
   const currentUser = useSelector((s) => s.auth.user)
   const allStatuses = useSelector((s) => s.status.statuses)
 
-  const [viewGroups, setViewGroups] = useState(null)   // array of groups to view
+  // Track *which* category was opened so we can derive live groups, not a frozen snapshot
+  const [viewCategory, setViewCategory] = useState(null)  // null | 'my' | 'others'
   const [viewStartIdx, setViewStartIdx] = useState(0)
   const [showEditor, setShowEditor] = useState(false)
 
@@ -35,8 +36,24 @@ export default function StatusPanel({ onClose }) {
     return groupStatusesByUser(others)
   }, [allStatuses, currentUser])
 
-  const openViewer = (groups, idx) => {
-    setViewGroups(groups)
+  // Always derived from live Redux state — updates immediately on deletion
+  const liveViewGroups = useMemo(() => {
+    if (viewCategory === 'my') {
+      return myStatuses.length
+        ? [{ userId: currentUser.id, username: currentUser.username, profilePicture: currentUser.profilePicture, statuses: myStatuses }]
+        : null
+    }
+    if (viewCategory === 'others') return otherGroups.length ? otherGroups : null
+    return null
+  }, [viewCategory, myStatuses, otherGroups, currentUser])
+
+  // Auto-close the viewer if all statuses in the active category were deleted
+  useEffect(() => {
+    if (viewCategory && !liveViewGroups) setViewCategory(null)
+  }, [viewCategory, liveViewGroups])
+
+  const openViewer = (category, idx) => {
+    setViewCategory(category)
     setViewStartIdx(idx)
   }
 
@@ -65,7 +82,7 @@ export default function StatusPanel({ onClose }) {
           <div
             className="flex items-center gap-3 px-4 py-3 hover:bg-wa-hover cursor-pointer"
             onClick={() => {
-              if (myGroup) openViewer(myGroup, 0)
+              if (myGroup) openViewer('my', 0)
               else setShowEditor(true)
             }}
           >
@@ -116,7 +133,7 @@ export default function StatusPanel({ onClose }) {
                   <div
                     key={g.userId}
                     className="flex items-center gap-3 px-4 py-3 hover:bg-wa-hover cursor-pointer"
-                    onClick={() => openViewer(otherGroups, idx)}
+                    onClick={() => openViewer('others', idx)}
                   >
                     <Avatar
                       name={g.username}
@@ -147,11 +164,11 @@ export default function StatusPanel({ onClose }) {
         </div>
       </div>
 
-      {viewGroups && (
+      {liveViewGroups && (
         <StatusViewer
-          groups={viewGroups}
+          groups={liveViewGroups}
           startGroupIndex={viewStartIdx}
-          onClose={() => { setViewGroups(null); dispatch(fetchStatuses()) }}
+          onClose={() => { setViewCategory(null); dispatch(fetchStatuses()) }}
         />
       )}
 
