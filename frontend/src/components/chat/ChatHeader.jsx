@@ -16,6 +16,7 @@ export default function ChatHeader({
   onSearchToggle,
   onSearchChange,
   onGroupInfo,
+  onInfoClick,
 }) {
   const dispatch = useDispatch()
   const { title, avatar, online, lastSeen, type, members, id, otherUser, muted } = conversation
@@ -101,11 +102,13 @@ export default function ChatHeader({
         </>
       ) : (
         <>
-          <Avatar name={title} src={avatar} size={40} />
-          <div className="flex-1 min-w-0">
-            <div className="text-wa-text text-[16px] truncate">{title}</div>
-            {subtitle && <div className="text-xs text-wa-text-secondary truncate">{subtitle}</div>}
-          </div>
+          <button onClick={onInfoClick} className="flex items-center gap-3 flex-1 min-w-0 text-left hover:opacity-80 transition-opacity">
+            <Avatar name={title} src={avatar} size={40} />
+            <div className="flex-1 min-w-0">
+              <div className="text-wa-text text-[16px] truncate">{title}</div>
+              {subtitle && <div className="text-xs text-wa-text-secondary truncate">{subtitle}</div>}
+            </div>
+          </button>
           <div className="flex items-center gap-1 text-wa-text-secondary">
             {type === 'direct' && otherUser?.id && (
               <>

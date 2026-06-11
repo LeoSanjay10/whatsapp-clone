@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from backend.broker import broker
 from backend.db import AsyncSessionLocal
 from backend.models import (BlockedUser, Conversation, ConversationParticipant,
-                             Group, Message, RefreshToken, Status, StatusView, User)
+                             Group, Message, RefreshToken, StarredMessage, Status, StatusView, User)
 from backend.schemas import (AuthResponse, ConversationDto, CreateStatusRequest,
                              LoginRequest, MessageDto, RegisterRequest, RefreshRequest,
                              LogoutRequest, StatusDto, TokenResponse, UpdateProfileRequest,
@@ -98,12 +98,28 @@ def user_to_dto(user: User) -> UserDto:
     )
 
 
-def message_to_dto(message: Message, temp_id: Optional[str] = None) -> MessageDto:
+def message_to_dto(
+    message: Message,
+    temp_id: Optional[str] = None,
+    starred: bool = False,
+    reply_to_msg: Optional[Message] = None,
+) -> MessageDto:
+    reply_content = reply_sender = reply_type = None
+    if reply_to_msg and not reply_to_msg.deleted_for_everyone:
+        reply_content = reply_to_msg.content
+        reply_type = reply_to_msg.type
+        try:
+            reply_sender = reply_to_msg.sender.username
+        except Exception:
+            reply_sender = None
+
     return MessageDto(
         id=message.id, conversationId=message.conversation_id,
         senderId=message.sender_id, senderName=message.sender.username,
         content=None if message.deleted_for_everyone else message.content,
         type=message.type, status=message.status, replyToId=message.reply_to_id,
+        replyToContent=reply_content, replyToSenderName=reply_sender, replyToType=reply_type,
+        starred=starred,
         edited=message.edited, createdAt=message.created_at, tempId=temp_id,
     )
 
@@ -492,7 +508,10 @@ async def get_messages(
     query = (
         select(Message)
         .where(Message.conversation_id == conversation_id)
-        .options(selectinload(Message.sender))
+        .options(
+            selectinload(Message.sender),
+            selectinload(Message.reply_to).selectinload(Message.sender),
+        )
     )
     if before is not None:
         pivot = await db.get(Message, before)
@@ -501,7 +520,65 @@ async def get_messages(
         query = query.where(Message.created_at < pivot.created_at)
     query = query.order_by(Message.created_at.desc()).limit(limit)
     result = await db.execute(query)
-    return [message_to_dto(m) for m in reversed(result.scalars().all())]
+    messages_list = list(reversed(result.scalars().all()))
+
+    # Fetch which messages are starred by current user
+    starred_r = await db.execute(
+        select(StarredMessage.message_id).where(
+            StarredMessage.user_id == current_user.id,
+            StarredMessage.message_id.in_([m.id for m in messages_list]),
+        )
+    )
+    starred_ids = {str(sid) for sid in starred_r.scalars().all()}
+
+    return [
+        message_to_dto(m, starred=str(m.id) in starred_ids, reply_to_msg=m.reply_to)
+        for m in messages_list
+    ]
+
+
+@app.get('/api/conversations/{conversation_id}/media', response_model=List[MessageDto])
+async def get_conversation_media(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[MessageDto]:
+    await load_conversation_participant(db, conversation_id, current_user.id)
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.type.in_(['image', 'video']),
+            Message.deleted_for_everyone == False,
+        )
+        .options(selectinload(Message.sender))
+        .order_by(Message.created_at.desc())
+        .limit(200)
+    )
+    return [message_to_dto(m) for m in result.scalars().all()]
+
+
+@app.get('/api/conversations/{conversation_id}/starred', response_model=List[MessageDto])
+async def get_starred_messages(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[MessageDto]:
+    await load_conversation_participant(db, conversation_id, current_user.id)
+    result = await db.execute(
+        select(Message)
+        .join(StarredMessage, StarredMessage.message_id == Message.id)
+        .where(
+            Message.conversation_id == conversation_id,
+            StarredMessage.user_id == current_user.id,
+        )
+        .options(
+            selectinload(Message.sender),
+            selectinload(Message.reply_to).selectinload(Message.sender),
+        )
+        .order_by(Message.created_at.desc())
+    )
+    return [message_to_dto(m, starred=True, reply_to_msg=m.reply_to) for m in result.scalars().all()]
 
 
 @app.post('/api/conversations/{conversation_id}/read', status_code=status.HTTP_204_NO_CONTENT)
@@ -537,13 +614,23 @@ async def send_message(
     temp_id = body.get('tempId')
     reply_to_id = body.get('replyToId')
 
+    reply_to_uuid = uuid.UUID(str(reply_to_id)) if reply_to_id else None
+
+    # Load reply-to message before flush so we can include its data in the DTO
+    reply_to_msg = None
+    if reply_to_uuid:
+        rt_r = await db.execute(
+            select(Message).where(Message.id == reply_to_uuid).options(selectinload(Message.sender))
+        )
+        reply_to_msg = rt_r.scalars().first()
+
     message = Message(
         conversation_id=conversation_id,
         sender_id=current_user.id,
         content=content,
         type=message_type,
         status='sent',
-        reply_to_id=uuid.UUID(str(reply_to_id)) if reply_to_id else None,
+        reply_to_id=reply_to_uuid,
     )
     db.add(message)
     conversation = await db.get(Conversation, conversation_id)
@@ -560,12 +647,16 @@ async def send_message(
     await db.commit()
     await db.refresh(message)
 
+    dto = message_to_dto(message, temp_id=temp_id, reply_to_msg=reply_to_msg)
+    # message_to_dto uses message.sender which isn't loaded after refresh — set manually
     dto = MessageDto(
         id=message.id, conversationId=message.conversation_id,
         senderId=message.sender_id, senderName=current_user.username,
         content=message.content, type=message.type, status=message.status,
-        replyToId=message.reply_to_id, edited=message.edited,
-        createdAt=message.created_at, tempId=temp_id,
+        replyToId=message.reply_to_id,
+        replyToContent=dto.replyToContent, replyToSenderName=dto.replyToSenderName,
+        replyToType=dto.replyToType,
+        edited=message.edited, createdAt=message.created_at, tempId=temp_id,
     )
 
     await broker.broadcast(
@@ -577,6 +668,9 @@ async def send_message(
                 'senderId': str(dto.senderId), 'senderName': dto.senderName,
                 'content': dto.content, 'type': dto.type, 'status': dto.status,
                 'replyToId': str(dto.replyToId) if dto.replyToId else None,
+                'replyToContent': dto.replyToContent,
+                'replyToSenderName': dto.replyToSenderName,
+                'replyToType': dto.replyToType,
                 'edited': dto.edited,
                 'createdAt': dto.createdAt.isoformat() + 'Z',
                 'tempId': dto.tempId,
@@ -594,6 +688,43 @@ async def edit_message(message_id: uuid.UUID) -> JSONResponse:
 @app.delete('/api/messages/{message_id}')
 async def delete_message(message_id: uuid.UUID) -> JSONResponse:
     return JSONResponse(status_code=501, content={'message': 'Not implemented'})
+
+
+@app.post('/api/messages/{message_id}/star')
+async def star_message(
+    message_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    existing = await db.execute(
+        select(StarredMessage).where(
+            StarredMessage.user_id == current_user.id,
+            StarredMessage.message_id == message_id,
+        )
+    )
+    if not existing.scalars().first():
+        db.add(StarredMessage(user_id=current_user.id, message_id=message_id))
+        await db.commit()
+    return {'starred': True}
+
+
+@app.delete('/api/messages/{message_id}/star')
+async def unstar_message(
+    message_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    result = await db.execute(
+        select(StarredMessage).where(
+            StarredMessage.user_id == current_user.id,
+            StarredMessage.message_id == message_id,
+        )
+    )
+    star = result.scalars().first()
+    if star:
+        await db.delete(star)
+        await db.commit()
+    return {'starred': False}
 
 
 @app.post('/api/messages/{message_id}/reactions')

@@ -49,6 +49,10 @@ class MessageDto(BaseModel):
     type: str
     status: str
     replyToId: Optional[UUID] = None
+    replyToContent: Optional[str] = None
+    replyToSenderName: Optional[str] = None
+    replyToType: Optional[str] = None
+    starred: bool = False
     edited: bool
     createdAt: datetime
     tempId: Optional[str] = None

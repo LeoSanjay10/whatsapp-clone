@@ -4,11 +4,14 @@ import ChatHeader from './ChatHeader'
 import MessageContainer from './MessageContainer'
 import MessageInput from './MessageInput'
 import GroupInfoPanel from '../group/GroupInfoPanel'
+import ContactInfoPanel from './ContactInfoPanel'
 import {
   fetchMessages,
   addOptimisticMessage,
   confirmMessage,
   markConversationRead,
+  setReplyingTo,
+  clearReply,
 } from '../../store/slices/chatSlice'
 import { chatService } from '../../services/chatService'
 
@@ -33,6 +36,7 @@ function EmptyState() {
 export default function ChatArea({ conversation, onBack }) {
   const dispatch = useDispatch()
   const me = useSelector((s) => s.auth.user)
+  const replyingTo = useSelector((s) => s.chat.replyingTo)
   const messages = useSelector((s) =>
     conversation ? (s.chat.messagesById[conversation.id] || []) : []
   )
@@ -45,12 +49,14 @@ export default function ChatArea({ conversation, onBack }) {
   const [searchActive, setSearchActive] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showGroupInfo, setShowGroupInfo] = useState(false)
+  const [showContactInfo, setShowContactInfo] = useState(false)
 
-  // Reset search and panel when switching conversations
   useEffect(() => {
     setSearchActive(false)
     setSearchQuery('')
     setShowGroupInfo(false)
+    setShowContactInfo(false)
+    dispatch(clearReply())
   }, [conversation?.id])
 
   useEffect(() => {
@@ -72,6 +78,8 @@ export default function ChatArea({ conversation, onBack }) {
 
   const handleSend = async (msg) => {
     const tempId = `temp-${Date.now()}`
+    const replyToId = msg.replyToId || null
+
     dispatch(addOptimisticMessage({
       id: tempId,
       tempId,
@@ -82,6 +90,10 @@ export default function ChatArea({ conversation, onBack }) {
       type: msg.type || 'text',
       status: 'sent',
       createdAt: new Date().toISOString(),
+      replyToId,
+      replyToContent: replyingTo?.content,
+      replyToSenderName: replyingTo?.senderName,
+      replyToType: replyingTo?.type,
     }))
 
     try {
@@ -90,6 +102,20 @@ export default function ChatArea({ conversation, onBack }) {
     } catch (err) {
       console.error('Send failed', err)
     }
+  }
+
+  const handleInfoClick = () => {
+    if (conversation.type === 'group') {
+      setShowGroupInfo((v) => !v)
+      setShowContactInfo(false)
+    } else {
+      setShowContactInfo((v) => !v)
+      setShowGroupInfo(false)
+    }
+  }
+
+  const handleReply = (message) => {
+    dispatch(setReplyingTo(message))
   }
 
   return (
@@ -104,14 +130,21 @@ export default function ChatArea({ conversation, onBack }) {
           onSearchToggle={() => { setSearchActive((v) => !v); setSearchQuery('') }}
           onSearchChange={setSearchQuery}
           onGroupInfo={() => setShowGroupInfo((v) => !v)}
+          onInfoClick={handleInfoClick}
         />
         <MessageContainer
           messages={filteredMessages}
           isGroup={conversation.type === 'group'}
           typing={typing}
           searchQuery={searchActive ? searchQuery : ''}
+          onReply={handleReply}
         />
-        <MessageInput onSend={handleSend} conversationId={conversation.id} />
+        <MessageInput
+          onSend={handleSend}
+          conversationId={conversation.id}
+          replyingTo={replyingTo}
+          onCancelReply={() => dispatch(clearReply())}
+        />
       </div>
 
       {/* Group info side panel */}
@@ -119,6 +152,14 @@ export default function ChatArea({ conversation, onBack }) {
         <GroupInfoPanel
           conversation={conversation}
           onClose={() => setShowGroupInfo(false)}
+        />
+      )}
+
+      {/* Contact / group info panel */}
+      {showContactInfo && (
+        <ContactInfoPanel
+          conversation={conversation}
+          onClose={() => setShowContactInfo(false)}
         />
       )}
     </div>

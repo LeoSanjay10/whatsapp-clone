@@ -134,6 +134,23 @@ class Message(Base):
 
     conversation = relationship('Conversation', back_populates='messages')
     sender = relationship('User', back_populates='messages')
+    reply_to = relationship(
+        'Message',
+        foreign_keys='[Message.reply_to_id]',
+        primaryjoin='Message.reply_to_id == Message.id',
+        uselist=False,
+    )
+
+
+class StarredMessage(Base):
+    __tablename__ = 'starred_messages'
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    message_id = Column(GUID(), ForeignKey('messages.id', ondelete='CASCADE'), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    message = relationship('Message', foreign_keys=[message_id])
 
 
 class Status(Base):

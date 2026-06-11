@@ -14,6 +14,10 @@ export const chatService = {
   react: (messageId, emoji) => client.post(`/messages/${messageId}/reactions`, { emoji }).then((r) => r.data),
   editMessage: (messageId, content) => client.patch(`/messages/${messageId}`, { content }).then((r) => r.data),
   deleteMessage: (messageId, scope = 'me') => client.delete(`/messages/${messageId}`, { params: { scope } }),
+  starMessage: (messageId) => client.post(`/messages/${messageId}/star`).then((r) => r.data),
+  unstarMessage: (messageId) => client.delete(`/messages/${messageId}/star`).then((r) => r.data),
+  getConversationMedia: (id) => client.get(`/conversations/${id}/media`).then((r) => r.data),
+  getStarredMessages: (id) => client.get(`/conversations/${id}/starred`).then((r) => r.data),
 
   // Users
   searchUsers: (q) => client.get('/users/search', { params: { q } }).then((r) => r.data),

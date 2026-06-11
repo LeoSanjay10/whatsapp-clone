@@ -7,7 +7,7 @@ import MediaPreview from './MediaPreview'
 import { chatService } from '../../services/chatService'
 import { useSocket } from '../../contexts/SocketContext'
 
-export default function MessageInput({ onSend, conversationId }) {
+export default function MessageInput({ onSend, conversationId, replyingTo, onCancelReply }) {
   const [text, setText] = useState('')
   const [recording, setRecording] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
@@ -63,9 +63,10 @@ export default function MessageInput({ onSend, conversationId }) {
     if (!value) return
     clearTimeout(typingTimerRef.current)
     sendTypingEvent(false)
-    onSend?.({ content: value, type: 'text' })
+    onSend?.({ content: value, type: 'text', replyToId: replyingTo?.id || undefined })
     setText('')
     cursorRef.current = { start: 0, end: 0 }
+    onCancelReply?.()
   }
 
   const handleKey = (e) => {
@@ -104,8 +105,9 @@ export default function MessageInput({ onSend, conversationId }) {
   const handleMediaSend = async ({ file, caption }) => {
     const { url, mediaType } = await chatService.uploadMedia(file)
     const content = JSON.stringify({ url, caption })
-    onSend?.({ content, type: mediaType })
+    onSend?.({ content, type: mediaType, replyToId: replyingTo?.id || undefined })
     setPreviewFile(null)
+    onCancelReply?.()
   }
 
   // Media preview overlay
@@ -131,6 +133,26 @@ export default function MessageInput({ onSend, conversationId }) {
 
   return (
     <div className="relative">
+      {/* Reply banner */}
+      {replyingTo && (
+        <div className="flex items-center gap-3 px-4 py-2 bg-wa-panel-input border-t border-wa-divider border-l-[3px] border-l-wa-green">
+          <div className="flex-1 min-w-0">
+            <p className="text-wa-green text-xs font-medium truncate">{replyingTo.senderName}</p>
+            <p className="text-wa-text-secondary text-xs truncate">
+              {replyingTo.type === 'image' ? '📷 Photo'
+                : replyingTo.type === 'video' ? '🎥 Video'
+                : replyingTo.type === 'voice' ? '🎤 Voice message'
+                : replyingTo.content || ''}
+            </p>
+          </div>
+          <button onClick={onCancelReply} className="text-wa-text-secondary hover:text-wa-text shrink-0 p-1">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+              <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {/* Emoji picker */}
       {showEmojiPicker && (
         <div ref={emojiPickerRef} className="absolute bottom-full left-0 mb-1 z-30">
