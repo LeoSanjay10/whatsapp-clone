@@ -111,6 +111,7 @@ export default function MessageInput({ onSend, conversationId, replyingTo, onCan
     if (!file) return
     setPreviewFile(file)
     setShowEmojiPicker(false)
+    setShowAttachMenu(false)
   }
 
   const handleMediaSend = async ({ file, caption }) => {

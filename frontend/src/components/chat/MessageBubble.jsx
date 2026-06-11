@@ -150,7 +150,7 @@ function DocumentMessage({ message }) {
 
   return (
     <a
-      href={url ? (url.startsWith('/api') ? `http://localhost:8000${url}` : url) : '#'}
+      href={url || '#'}
       target="_blank"
       rel="noreferrer"
       download={fileName}
@@ -182,7 +182,7 @@ function AudioFileMessage({ message, mine }) {
   const [progress, setProgress] = useState(0)
   const [duration, setDuration] = useState(0)
 
-  const srcUrl = url ? (url.startsWith('/api') ? `http://localhost:8000${url}` : url) : ''
+  const srcUrl = url || ''
 
   const toggle = () => {
     const a = audioRef.current

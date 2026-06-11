@@ -1290,7 +1290,7 @@ async def serve_avatar(filename: str) -> FileResponse:
 async def upload_document(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     original_name = Path(file.filename or 'file').name
     ext = Path(original_name).suffix.lower()
     if ext not in _ALLOWED_DOC_EXTS:
