@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// [COMPLETE] Proxies /api and /ws to the Spring Boot backend in dev.
+// [COMPLETE] Proxies /api and /ws to the Spring Boot backend 
+// in dev.
 export default defineConfig({
   plugins: [react()],
   define: {

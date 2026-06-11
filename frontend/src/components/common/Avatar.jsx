@@ -1,7 +1,7 @@
-// [COMPLETE] Circular avatar with image or initials fallback.
 import { initials } from '../../utils/format'
 
-export default function Avatar({ name = '', src = null, size = 49, online = false }) {
+// statusRing: null | 'unseen' | 'seen'
+export default function Avatar({ name = '', src = null, size = 49, online = false, statusRing = null }) {
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       {src ? (
@@ -19,6 +19,19 @@ export default function Avatar({ name = '', src = null, size = 49, online = fals
           )}
         </div>
       )}
+
+      {/* Status ring */}
+      {statusRing && (
+        <div
+          className={`absolute inset-0 rounded-full pointer-events-none ${
+            statusRing === 'unseen'
+              ? 'ring-[2.5px] ring-wa-green'
+              : 'ring-[2px] ring-wa-text-secondary/40'
+          }`}
+        />
+      )}
+
+      {/* Online dot */}
       {online && (
         <span className="absolute bottom-0 right-0 w-3 h-3 bg-wa-green rounded-full border-2 border-wa-panel" />
       )}

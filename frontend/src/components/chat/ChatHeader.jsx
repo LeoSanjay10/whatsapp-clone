@@ -1,9 +1,12 @@
-import { useRef } from 'react'
-import { useDispatch } from 'react-redux'
+import { useRef, useState, useEffect } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
 import Avatar from '../common/Avatar'
-import { BackIcon, SearchIcon, MenuIcon, PhoneIcon, VideoIcon, PeopleIcon } from '../common/Icons'
+import { BackIcon, SearchIcon, MenuIcon, PhoneIcon, VideoIcon, PeopleIcon, BellOffIcon, BlockIcon } from '../common/Icons'
 import { formatTime } from '../../utils/format'
 import { callOutgoing } from '../../store/slices/callSlice'
+import { setConversationMuted } from '../../store/slices/chatSlice'
+import { addBlock, removeBlock } from '../../store/slices/blockSlice'
+import { chatService } from '../../services/chatService'
 
 export default function ChatHeader({
   conversation,
@@ -15,8 +18,20 @@ export default function ChatHeader({
   onGroupInfo,
 }) {
   const dispatch = useDispatch()
-  const { title, avatar, online, lastSeen, type, members, id, otherUser } = conversation
+  const { title, avatar, online, lastSeen, type, members, id, otherUser, muted } = conversation
+  const blockedIds = useSelector((s) => s.block.blockedIds)
+  const isBlocked = otherUser?.id ? blockedIds.includes(String(otherUser.id)) : false
+
   const searchInputRef = useRef(null)
+  const menuRef = useRef(null)
+  const [showMenu, setShowMenu] = useState(false)
+
+  useEffect(() => {
+    if (!showMenu) return
+    const handler = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setShowMenu(false) }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showMenu])
 
   const subtitle = type === 'group'
     ? (members?.length ? `${members.length} members` : 'Group')
@@ -28,17 +43,34 @@ export default function ChatHeader({
 
   const startCall = (callType) => {
     if (!otherUser?.id) return
-    dispatch(callOutgoing({
-      to: otherUser.id,
-      toName: title,
-      type: callType,
-      conversationId: id,
-    }))
+    dispatch(callOutgoing({ to: otherUser.id, toName: title, type: callType, conversationId: id }))
   }
 
   const handleSearchToggle = () => {
     onSearchToggle?.()
     if (!searchActive) setTimeout(() => searchInputRef.current?.focus(), 50)
+  }
+
+  const handleMuteToggle = async () => {
+    setShowMenu(false)
+    try {
+      const result = await chatService.toggleMute(id)
+      dispatch(setConversationMuted({ conversationId: id, muted: result.muted }))
+    } catch {}
+  }
+
+  const handleBlockToggle = async () => {
+    setShowMenu(false)
+    if (!otherUser?.id) return
+    try {
+      if (isBlocked) {
+        await chatService.unblockUser(otherUser.id)
+        dispatch(removeBlock(otherUser.id))
+      } else {
+        await chatService.blockUser(otherUser.id)
+        dispatch(addBlock(otherUser.id))
+      }
+    } catch {}
   }
 
   return (
@@ -109,9 +141,35 @@ export default function ChatHeader({
             >
               <SearchIcon width={22} height={22} />
             </button>
-            <button className="p-2 rounded-full hover:bg-wa-hover" title="Menu">
-              <MenuIcon width={22} height={22} />
-            </button>
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setShowMenu((v) => !v)}
+                className="p-2 rounded-full hover:bg-wa-hover"
+                title="Menu"
+              >
+                <MenuIcon width={22} height={22} />
+              </button>
+              {showMenu && (
+                <div className="absolute right-0 top-10 w-52 bg-wa-panel-header rounded-lg shadow-xl z-40 py-1">
+                  <button
+                    onClick={handleMuteToggle}
+                    className="w-full text-left px-4 py-2.5 text-wa-text hover:bg-wa-hover text-sm flex items-center gap-3"
+                  >
+                    <BellOffIcon width={18} height={18} className="text-wa-text-secondary" />
+                    {muted ? 'Unmute notifications' : 'Mute notifications'}
+                  </button>
+                  {type === 'direct' && otherUser?.id && (
+                    <button
+                      onClick={handleBlockToggle}
+                      className="w-full text-left px-4 py-2.5 hover:bg-wa-hover text-sm flex items-center gap-3 text-red-400"
+                    >
+                      <BlockIcon width={18} height={18} />
+                      {isBlocked ? 'Unblock contact' : 'Block contact'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </>
       )}

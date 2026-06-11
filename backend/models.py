@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from collections import defaultdict
 from sqlalchemy import (
     Column,
     String,
@@ -135,3 +134,42 @@ class Message(Base):
 
     conversation = relationship('Conversation', back_populates='messages')
     sender = relationship('User', back_populates='messages')
+
+
+class Status(Base):
+    __tablename__ = 'statuses'
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    content_type = Column(String(10), nullable=False)  # text | image | video
+    text_content = Column(String(700), nullable=True)
+    media_url = Column(String(512), nullable=True)
+    bg_color = Column(String(20), nullable=False, default='#1f2c33')
+    caption = Column(String(300), nullable=True)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship('User', foreign_keys=[user_id])
+    views = relationship('StatusView', back_populates='status', cascade='all, delete-orphan')
+
+
+class StatusView(Base):
+    __tablename__ = 'status_views'
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    status_id = Column(GUID(), ForeignKey('statuses.id', ondelete='CASCADE'), nullable=False)
+    viewer_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    viewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    status = relationship('Status', back_populates='views')
+
+
+class BlockedUser(Base):
+    __tablename__ = 'blocked_users'
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    blocker_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    blocked_id = Column(GUID(), ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    blocked_user = relationship('User', foreign_keys=[blocked_id])

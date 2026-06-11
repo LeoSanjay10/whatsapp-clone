@@ -16,11 +16,11 @@ from sqlalchemy.orm import selectinload
 
 from backend.broker import broker
 from backend.db import AsyncSessionLocal
-from backend.models import (Conversation, ConversationParticipant, Group,
-                             Message, RefreshToken, User)
-from backend.schemas import (AuthResponse, ConversationDto, LoginRequest,
-                             MessageDto, RegisterRequest, RefreshRequest,
-                             LogoutRequest, TokenResponse, UpdateProfileRequest,
+from backend.models import (BlockedUser, Conversation, ConversationParticipant,
+                             Group, Message, RefreshToken, Status, StatusView, User)
+from backend.schemas import (AuthResponse, ConversationDto, CreateStatusRequest,
+                             LoginRequest, MessageDto, RegisterRequest, RefreshRequest,
+                             LogoutRequest, StatusDto, TokenResponse, UpdateProfileRequest,
                              UserDto)
 
 JWT_SECRET = os.getenv('JWT_SECRET', 'change-me-to-a-long-random-base64-secret')
@@ -57,9 +57,9 @@ def create_access_token(subject: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=ALGORITHM)
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
+def verify_password(plain: str, hashed: str) -> bool:
     try:
-        return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
+        return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
     except (ValueError, TypeError):
         return False
 
@@ -71,56 +71,40 @@ def hash_password(password: str) -> str:
 async def get_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> User:
     auth_header = request.headers.get('Authorization', '')
     if not auth_header.startswith('Bearer '):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='Missing or invalid authorization header')
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Missing or invalid authorization header')
     token = auth_header[7:]
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
         user_id = payload.get('sub')
-        if user_id is None:
+        if not user_id:
             raise JWTError('Missing subject')
     except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='Invalid or expired access token')
-
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid or expired access token')
     try:
         user_uuid = uuid.UUID(user_id)
     except ValueError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='Invalid access token subject')
-
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid token subject')
     user = await db.get(User, user_uuid)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='User not found')
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'User not found')
     return user
 
 
 def user_to_dto(user: User) -> UserDto:
     return UserDto(
-        id=user.id,
-        username=user.username,
-        email=user.email,
-        profilePicture=user.profile_picture,
-        about=user.about,
-        onlineStatus=user.online_status,
-        lastSeen=user.last_seen,
+        id=user.id, username=user.username, email=user.email,
+        profilePicture=user.profile_picture, about=user.about,
+        onlineStatus=user.online_status, lastSeen=user.last_seen,
     )
 
 
 def message_to_dto(message: Message, temp_id: Optional[str] = None) -> MessageDto:
     return MessageDto(
-        id=message.id,
-        conversationId=message.conversation_id,
-        senderId=message.sender_id,
-        senderName=message.sender.username,
+        id=message.id, conversationId=message.conversation_id,
+        senderId=message.sender_id, senderName=message.sender.username,
         content=None if message.deleted_for_everyone else message.content,
-        type=message.type,
-        status=message.status,
-        replyToId=message.reply_to_id,
-        edited=message.edited,
-        createdAt=message.created_at,
-        tempId=temp_id,
+        type=message.type, status=message.status, replyToId=message.reply_to_id,
+        edited=message.edited, createdAt=message.created_at, tempId=temp_id,
     )
 
 
@@ -133,11 +117,8 @@ def conversation_to_dto(
     members: Optional[List[User]] = None,
 ) -> ConversationDto:
     if conversation.type == 'group' and group:
-        title = group.name
-        avatar_url = group.avatar
-        group_desc = group.description
-        online = False
-        last_seen = None
+        title, avatar_url, group_desc = group.name, group.avatar, group.description
+        online, last_seen = False, None
     else:
         title = other_user.username if other_user else 'Unknown'
         avatar_url = other_user.profile_picture if other_user else None
@@ -146,15 +127,11 @@ def conversation_to_dto(
         last_seen = other_user.last_seen if other_user else None
 
     return ConversationDto(
-        id=conversation.id,
-        type=conversation.type,
-        title=title,
-        avatar=avatar_url,
-        online=online,
-        lastSeen=last_seen,
+        id=conversation.id, type=conversation.type, title=title,
+        avatar=avatar_url, online=online, lastSeen=last_seen,
         lastMessage=message_to_dto(last_message) if last_message else None,
-        unreadCount=participant.unread_count,
-        pinned=participant.pinned,
+        unreadCount=participant.unread_count, pinned=participant.pinned,
+        muted=participant.muted,
         otherUser=user_to_dto(other_user) if other_user else None,
         members=[user_to_dto(m) for m in members] if members is not None else None,
         groupDescription=group_desc,
@@ -181,28 +158,20 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 
 @app.post('/api/auth/register', response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
-    existing_user = await db.execute(
+    existing = await db.execute(
         select(User).where(or_(User.email == req.email, User.username == req.username))
     )
-    if existing_user.scalars().first() is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail='Username or email already in use')
-
-    user = User(
-        username=req.username,
-        email=req.email,
-        password=hash_password(req.password),
-    )
+    if existing.scalars().first():
+        raise HTTPException(status.HTTP_409_CONFLICT, 'Username or email already in use')
+    user = User(username=req.username, email=req.email, password=hash_password(req.password))
     db.add(user)
     await db.commit()
     await db.refresh(user)
-
     access_token = create_access_token(str(user.id))
     refresh_token = secrets.token_urlsafe(48)
-    expires_at = datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)
-    db.add(RefreshToken(user_id=user.id, token=refresh_token, expires_at=expires_at))
+    db.add(RefreshToken(user_id=user.id, token=refresh_token,
+                        expires_at=datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)))
     await db.commit()
-
     return AuthResponse(user=user_to_dto(user), accessToken=access_token, refreshToken=refresh_token)
 
 
@@ -211,15 +180,12 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)) -> AuthRe
     result = await db.execute(select(User).where(User.email == req.email))
     user = result.scalars().first()
     if user is None or not verify_password(req.password, user.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='Invalid email or password')
-
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid email or password')
     access_token = create_access_token(str(user.id))
     refresh_token = secrets.token_urlsafe(48)
-    expires_at = datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)
-    db.add(RefreshToken(user_id=user.id, token=refresh_token, expires_at=expires_at))
+    db.add(RefreshToken(user_id=user.id, token=refresh_token,
+                        expires_at=datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)))
     await db.commit()
-
     return AuthResponse(user=user_to_dto(user), accessToken=access_token, refreshToken=refresh_token)
 
 
@@ -228,26 +194,22 @@ async def refresh(req: RefreshRequest, db: AsyncSession = Depends(get_db)) -> To
     result = await db.execute(select(RefreshToken).where(RefreshToken.token == req.refreshToken))
     token = result.scalars().first()
     if token is None or token.revoked or token.expires_at < datetime.utcnow():
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail='Invalid refresh token')
-
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, 'Invalid refresh token')
     token.revoked = True
     await db.commit()
-
     access_token = create_access_token(str(token.user_id))
-    refresh_token = secrets.token_urlsafe(48)
-    expires_at = datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)
-    db.add(RefreshToken(user_id=token.user_id, token=refresh_token, expires_at=expires_at))
+    new_refresh = secrets.token_urlsafe(48)
+    db.add(RefreshToken(user_id=token.user_id, token=new_refresh,
+                        expires_at=datetime.utcnow() + timedelta(milliseconds=REFRESH_TOKEN_TTL_MS)))
     await db.commit()
-
-    return TokenResponse(accessToken=access_token, refreshToken=refresh_token)
+    return TokenResponse(accessToken=access_token, refreshToken=new_refresh)
 
 
 @app.post('/api/auth/logout', status_code=status.HTTP_204_NO_CONTENT)
 async def logout(req: LogoutRequest, db: AsyncSession = Depends(get_db)) -> None:
     result = await db.execute(select(RefreshToken).where(RefreshToken.token == req.refreshToken))
     token = result.scalars().first()
-    if token is not None:
+    if token:
         token.revoked = True
         await db.commit()
 
@@ -270,8 +232,7 @@ async def update_profile(
             select(User).where(User.username == body.username, User.id != current_user.id)
         )
         if clash.scalars().first():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                                detail='Username already taken')
+            raise HTTPException(status.HTTP_409_CONFLICT, 'Username already taken')
         current_user.username = body.username
     await db.commit()
     await db.refresh(current_user)
@@ -298,11 +259,63 @@ async def search_users(
     return [user_to_dto(u) for u in result.scalars().all()]
 
 
+@app.get('/api/users/blocked', response_model=List[UserDto])
+async def list_blocked_users(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[UserDto]:
+    result = await db.execute(
+        select(BlockedUser)
+        .where(BlockedUser.blocker_id == current_user.id)
+        .options(selectinload(BlockedUser.blocked_user))
+    )
+    return [user_to_dto(b.blocked_user) for b in result.scalars().all() if b.blocked_user]
+
+
+@app.post('/api/users/{user_id}/block', status_code=status.HTTP_200_OK)
+async def block_user(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    if user_id == current_user.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Cannot block yourself')
+    existing = await db.execute(
+        select(BlockedUser).where(
+            BlockedUser.blocker_id == current_user.id,
+            BlockedUser.blocked_id == user_id,
+        )
+    )
+    if not existing.scalars().first():
+        db.add(BlockedUser(blocker_id=current_user.id, blocked_id=user_id))
+        await db.commit()
+    return {'blocked': True, 'userId': str(user_id)}
+
+
+@app.delete('/api/users/{user_id}/block', status_code=status.HTTP_200_OK)
+async def unblock_user(
+    user_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    result = await db.execute(
+        select(BlockedUser).where(
+            BlockedUser.blocker_id == current_user.id,
+            BlockedUser.blocked_id == user_id,
+        )
+    )
+    blocked = result.scalars().first()
+    if blocked:
+        await db.delete(blocked)
+        await db.commit()
+    return {'blocked': False, 'userId': str(user_id)}
+
+
 @app.get('/api/users/{user_id}', response_model=UserDto)
 async def get_user(user_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> UserDto:
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'User not found')
     return user_to_dto(user)
 
 
@@ -317,13 +330,15 @@ async def find_direct_conversation(db: AsyncSession, user_id: uuid.UUID, other_i
     result = await db.execute(
         select(Conversation).where(
             Conversation.id.in_(participant_ids),
-            Conversation.type == 'direct'
+            Conversation.type == 'direct',
         )
     )
     return result.scalars().first()
 
 
-async def load_conversation_participant(db: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID) -> ConversationParticipant:
+async def load_conversation_participant(
+    db: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID
+) -> ConversationParticipant:
     result = await db.execute(
         select(ConversationParticipant).where(
             ConversationParticipant.conversation_id == conversation_id,
@@ -332,7 +347,7 @@ async def load_conversation_participant(db: AsyncSession, conversation_id: uuid.
     )
     participant = result.scalars().first()
     if participant is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Not a participant')
+        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Not a participant')
     return participant
 
 
@@ -352,7 +367,10 @@ async def load_last_message(db: AsyncSession, conversation_id: uuid.UUID) -> Opt
 # ---------------------------------------------------------------------------
 
 @app.get('/api/conversations', response_model=List[ConversationDto])
-async def list_conversations(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> List[ConversationDto]:
+async def list_conversations(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[ConversationDto]:
     result = await db.execute(
         select(ConversationParticipant)
         .where(ConversationParticipant.user_id == current_user.id)
@@ -367,7 +385,7 @@ async def list_conversations(current_user: User = Depends(get_current_user), db:
         members: Optional[List[User]] = None
 
         if conversation.type == 'direct':
-            result2 = await db.execute(
+            r2 = await db.execute(
                 select(ConversationParticipant)
                 .where(
                     ConversationParticipant.conversation_id == conversation.id,
@@ -375,19 +393,19 @@ async def list_conversations(current_user: User = Depends(get_current_user), db:
                 )
                 .options(selectinload(ConversationParticipant.user))
             )
-            other_participant = result2.scalars().first()
-            other_user = other_participant.user if other_participant else None
+            op = r2.scalars().first()
+            other_user = op.user if op else None
         else:
             other_user = None
             if conversation.group_id:
                 group = await db.get(Group, conversation.group_id)
                 if group:
-                    mp_result = await db.execute(
+                    mp_r = await db.execute(
                         select(ConversationParticipant)
                         .where(ConversationParticipant.conversation_id == conversation.id)
                         .options(selectinload(ConversationParticipant.user))
                     )
-                    members = [p.user for p in mp_result.scalars().all() if p.user]
+                    members = [p.user for p in mp_r.scalars().all() if p.user]
 
         last_message = await load_last_message(db, conversation.id)
         conversations.append(conversation_to_dto(
@@ -395,7 +413,10 @@ async def list_conversations(current_user: User = Depends(get_current_user), db:
             group=group, members=members,
         ))
 
-    conversations.sort(key=lambda c: c.lastMessage.createdAt if c.lastMessage else datetime.fromtimestamp(0), reverse=True)
+    conversations.sort(
+        key=lambda c: c.lastMessage.createdAt if c.lastMessage else datetime.fromtimestamp(0),
+        reverse=True,
+    )
     return conversations
 
 
@@ -407,23 +428,23 @@ async def create_direct_conversation(
 ) -> ConversationDto:
     other_id = body.get('userId')
     if not other_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='userId is required')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'userId is required')
     try:
         other_uuid = uuid.UUID(str(other_id))
     except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='userId must be a valid UUID')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'userId must be a valid UUID')
     if other_uuid == current_user.id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Cannot create conversation with yourself')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Cannot create conversation with yourself')
 
     other_user = await db.get(User, other_uuid)
     if other_user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'User not found')
 
     existing = await find_direct_conversation(db, current_user.id, other_uuid)
     if existing is not None:
         participant = await load_conversation_participant(db, existing.id, current_user.id)
         last_message = await load_last_message(db, existing.id)
-        result = await db.execute(
+        r = await db.execute(
             select(ConversationParticipant)
             .where(
                 ConversationParticipant.conversation_id == existing.id,
@@ -431,8 +452,8 @@ async def create_direct_conversation(
             )
             .options(selectinload(ConversationParticipant.user))
         )
-        other_participant = result.scalars().first()
-        return conversation_to_dto(existing, participant, other_participant.user if other_participant else None, last_message)
+        op = r.scalars().first()
+        return conversation_to_dto(existing, participant, op.user if op else None, last_message)
 
     conversation = Conversation(type='direct')
     db.add(conversation)
@@ -443,10 +464,20 @@ async def create_direct_conversation(
     ])
     await db.commit()
     await db.refresh(conversation)
-
     participant = await load_conversation_participant(db, conversation.id, current_user.id)
-    last_message = None
-    return conversation_to_dto(conversation, participant, other_user, last_message)
+    return conversation_to_dto(conversation, participant, other_user, None)
+
+
+@app.post('/api/conversations/{conversation_id}/mute', status_code=status.HTTP_200_OK)
+async def toggle_mute(
+    conversation_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    participant = await load_conversation_participant(db, conversation_id, current_user.id)
+    participant.muted = not participant.muted
+    await db.commit()
+    return {'muted': participant.muted}
 
 
 @app.get('/api/conversations/{conversation_id}/messages', response_model=List[MessageDto])
@@ -466,12 +497,11 @@ async def get_messages(
     if before is not None:
         pivot = await db.get(Message, before)
         if pivot is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Message not found')
+            raise HTTPException(status.HTTP_404_NOT_FOUND, 'Message not found')
         query = query.where(Message.created_at < pivot.created_at)
     query = query.order_by(Message.created_at.desc()).limit(limit)
     result = await db.execute(query)
-    messages = result.scalars().all()
-    return [message_to_dto(m) for m in reversed(messages)]
+    return [message_to_dto(m) for m in reversed(result.scalars().all())]
 
 
 @app.post('/api/conversations/{conversation_id}/read', status_code=status.HTTP_204_NO_CONTENT)
@@ -502,7 +532,7 @@ async def send_message(
     await load_conversation_participant(db, conversation_id, current_user.id)
     content = body.get('content')
     if content is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='content is required')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'content is required')
     message_type = body.get('type', 'text')
     temp_id = body.get('tempId')
     reply_to_id = body.get('replyToId')
@@ -531,17 +561,11 @@ async def send_message(
     await db.refresh(message)
 
     dto = MessageDto(
-        id=message.id,
-        conversationId=message.conversation_id,
-        senderId=message.sender_id,
-        senderName=current_user.username,
-        content=message.content,
-        type=message.type,
-        status=message.status,
-        replyToId=message.reply_to_id,
-        edited=message.edited,
-        createdAt=message.created_at,
-        tempId=temp_id,
+        id=message.id, conversationId=message.conversation_id,
+        senderId=message.sender_id, senderName=current_user.username,
+        content=message.content, type=message.type, status=message.status,
+        replyToId=message.reply_to_id, edited=message.edited,
+        createdAt=message.created_at, tempId=temp_id,
     )
 
     await broker.broadcast(
@@ -549,13 +573,9 @@ async def send_message(
         {
             'event': 'MESSAGE_RECEIVED',
             'payload': {
-                'id': str(dto.id),
-                'conversationId': str(dto.conversationId),
-                'senderId': str(dto.senderId),
-                'senderName': dto.senderName,
-                'content': dto.content,
-                'type': dto.type,
-                'status': dto.status,
+                'id': str(dto.id), 'conversationId': str(dto.conversationId),
+                'senderId': str(dto.senderId), 'senderName': dto.senderName,
+                'content': dto.content, 'type': dto.type, 'status': dto.status,
                 'replyToId': str(dto.replyToId) if dto.replyToId else None,
                 'edited': dto.edited,
                 'createdAt': dto.createdAt.isoformat() + 'Z',
@@ -563,26 +583,22 @@ async def send_message(
             },
         },
     )
-
     return dto
 
 
 @app.patch('/api/messages/{message_id}')
 async def edit_message(message_id: uuid.UUID) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Message edit is not implemented yet'})
+    return JSONResponse(status_code=501, content={'message': 'Not implemented'})
 
 
 @app.delete('/api/messages/{message_id}')
 async def delete_message(message_id: uuid.UUID) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Message delete is not implemented yet'})
+    return JSONResponse(status_code=501, content={'message': 'Not implemented'})
 
 
 @app.post('/api/messages/{message_id}/reactions')
 async def react_message(message_id: uuid.UUID) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Message reactions are not implemented yet'})
+    return JSONResponse(status_code=501, content={'message': 'Not implemented'})
 
 
 # ---------------------------------------------------------------------------
@@ -597,14 +613,13 @@ async def create_group(
 ) -> ConversationDto:
     name = (body.get('name') or '').strip()
     if not name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Group name is required')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Group name is required')
     description = (body.get('description') or '').strip() or None
     raw_ids = body.get('memberIds') or []
 
     group = Group(name=name, description=description)
     db.add(group)
     await db.flush()
-
     conversation = Conversation(type='group', group_id=group.id)
     db.add(conversation)
     await db.flush()
@@ -630,45 +645,152 @@ async def create_group(
     await db.refresh(conversation)
     await db.refresh(group)
 
-    mp_result = await db.execute(
+    mp_r = await db.execute(
         select(ConversationParticipant)
         .where(ConversationParticipant.conversation_id == conversation.id)
         .options(selectinload(ConversationParticipant.user))
     )
-    members = [p.user for p in mp_result.scalars().all() if p.user]
-
+    members = [p.user for p in mp_r.scalars().all() if p.user]
     my_participant = await load_conversation_participant(db, conversation.id, current_user.id)
-    return conversation_to_dto(conversation, my_participant, None, None,
-                               group=group, members=members)
+    return conversation_to_dto(conversation, my_participant, None, None, group=group, members=members)
 
 
 @app.get('/api/groups/{group_id}')
 async def get_group(group_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> JSONResponse:
     group = await db.get(Group, group_id)
     if group is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Group not found')
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Group not found')
     return JSONResponse(content={
-        'id': str(group.id),
-        'name': group.name,
-        'description': group.description,
-        'avatar': group.avatar,
+        'id': str(group.id), 'name': group.name,
+        'description': group.description, 'avatar': group.avatar,
     })
 
 
-@app.post('/api/groups/{group_id}/members', status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def add_group_members(group_id: uuid.UUID, body: Dict[str, Any], current_user: User = Depends(get_current_user)) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Not implemented'})
+# ---------------------------------------------------------------------------
+# Statuses
+# ---------------------------------------------------------------------------
+
+@app.get('/api/statuses', response_model=List[StatusDto])
+async def list_statuses(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> List[StatusDto]:
+    now = datetime.utcnow()
+    result = await db.execute(
+        select(Status)
+        .where(Status.expires_at > now)
+        .options(selectinload(Status.user))
+        .order_by(Status.user_id, Status.created_at.asc())
+    )
+    statuses = result.scalars().all()
+
+    # Viewed status IDs by current user
+    view_r = await db.execute(
+        select(StatusView.status_id).where(StatusView.viewer_id == current_user.id)
+    )
+    viewed_ids = set(view_r.scalars().all())
+
+    # View counts per status
+    count_r = await db.execute(
+        select(StatusView.status_id, func.count(StatusView.id))
+        .group_by(StatusView.status_id)
+    )
+    view_counts = {row[0]: row[1] for row in count_r.all()}
+
+    return [
+        StatusDto(
+            id=s.id,
+            userId=s.user_id,
+            username=s.user.username,
+            profilePicture=s.user.profile_picture,
+            contentType=s.content_type,
+            textContent=s.text_content,
+            mediaUrl=s.media_url,
+            bgColor=s.bg_color or '#1f2c33',
+            caption=s.caption,
+            viewCount=view_counts.get(s.id, 0),
+            viewedByMe=s.id in viewed_ids,
+            expiresAt=s.expires_at,
+            createdAt=s.created_at,
+        )
+        for s in statuses
+    ]
 
 
-@app.delete('/api/groups/{group_id}/members/{user_id}', status_code=status.HTTP_501_NOT_IMPLEMENTED)
-async def remove_group_member(group_id: uuid.UUID, user_id: uuid.UUID, current_user: User = Depends(get_current_user)) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                        content={'message': 'Not implemented'})
+@app.post('/api/statuses', response_model=StatusDto, status_code=status.HTTP_201_CREATED)
+async def create_status(
+    body: CreateStatusRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StatusDto:
+    if body.contentType not in ('text', 'image', 'video'):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Invalid contentType')
+    if body.contentType == 'text' and not (body.textContent or '').strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'textContent required for text status')
+    if body.contentType in ('image', 'video') and not body.mediaUrl:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'mediaUrl required for media status')
+
+    s = Status(
+        user_id=current_user.id,
+        content_type=body.contentType,
+        text_content=body.textContent,
+        media_url=body.mediaUrl,
+        bg_color=body.bgColor or '#1f2c33',
+        caption=body.caption,
+        expires_at=datetime.utcnow() + timedelta(hours=24),
+    )
+    db.add(s)
+    await db.commit()
+    await db.refresh(s)
+    return StatusDto(
+        id=s.id, userId=s.user_id, username=current_user.username,
+        profilePicture=current_user.profile_picture,
+        contentType=s.content_type, textContent=s.text_content,
+        mediaUrl=s.media_url, bgColor=s.bg_color or '#1f2c33',
+        caption=s.caption, viewCount=0, viewedByMe=False,
+        expiresAt=s.expires_at, createdAt=s.created_at,
+    )
+
+
+@app.delete('/api/statuses/{status_id}', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_status(
+    status_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    s = await db.get(Status, status_id)
+    if s is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Status not found')
+    if s.user_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, 'Not your status')
+    await db.delete(s)
+    await db.commit()
+
+
+@app.post('/api/statuses/{status_id}/view', status_code=status.HTTP_204_NO_CONTENT)
+async def view_status(
+    status_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    s = await db.get(Status, status_id)
+    if s is None:
+        return
+    if s.user_id == current_user.id:
+        return  # own status, don't count
+    existing = await db.execute(
+        select(StatusView).where(
+            StatusView.status_id == status_id,
+            StatusView.viewer_id == current_user.id,
+        )
+    )
+    if not existing.scalars().first():
+        db.add(StatusView(status_id=status_id, viewer_id=current_user.id))
+        await db.commit()
 
 
 # ---------------------------------------------------------------------------
-# Voice uploads
+# Uploads
 # ---------------------------------------------------------------------------
 
 _ALLOWED_AUDIO_EXTS = {'.webm', '.ogg', '.mp4', '.m4a', '.wav', '.mp3'}
@@ -682,27 +804,22 @@ async def upload_voice(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, str]:
-    original_ext = Path(file.filename or '').suffix.lower()
-    ext = original_ext if original_ext in _ALLOWED_AUDIO_EXTS else '.webm'
+    ext = Path(file.filename or '').suffix.lower()
+    ext = ext if ext in _ALLOWED_AUDIO_EXTS else '.webm'
     filename = f'{uuid.uuid4()}{ext}'
-    dest = VOICE_UPLOAD_DIR / filename
-    dest.write_bytes(await file.read())
+    (VOICE_UPLOAD_DIR / filename).write_bytes(await file.read())
     return {'url': f'/api/uploads/voice/{filename}'}
 
 
 @app.get('/api/uploads/voice/{filename}')
 async def serve_voice(filename: str) -> FileResponse:
     if '/' in filename or '\\' in filename or '..' in filename:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
+        raise HTTPException(400, 'Invalid filename')
     path = VOICE_UPLOAD_DIR / filename
     if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found')
+        raise HTTPException(404, 'Not found')
     return FileResponse(str(path))
 
-
-# ---------------------------------------------------------------------------
-# Media uploads (images / videos)
-# ---------------------------------------------------------------------------
 
 @app.post('/api/uploads/media')
 async def upload_media(
@@ -711,13 +828,12 @@ async def upload_media(
 ) -> Dict[str, str]:
     ext = Path(file.filename or '').suffix.lower()
     if ext not in _ALLOWED_MEDIA_EXTS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Unsupported file type')
+        raise HTTPException(400, 'Unsupported file type')
     content = await file.read()
     if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail='File too large (max 50 MB)')
+        raise HTTPException(413, 'File too large (max 50 MB)')
     filename = f'{uuid.uuid4()}{ext}'
-    dest = MEDIA_UPLOAD_DIR / filename
-    dest.write_bytes(content)
+    (MEDIA_UPLOAD_DIR / filename).write_bytes(content)
     media_type = 'video' if ext in _VIDEO_EXTS else 'image'
     return {'url': f'/api/uploads/media/{filename}', 'mediaType': media_type}
 
@@ -725,16 +841,12 @@ async def upload_media(
 @app.get('/api/uploads/media/{filename}')
 async def serve_media(filename: str) -> FileResponse:
     if '/' in filename or '\\' in filename or '..' in filename:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
+        raise HTTPException(400, 'Invalid filename')
     path = MEDIA_UPLOAD_DIR / filename
     if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found')
+        raise HTTPException(404, 'Not found')
     return FileResponse(str(path))
 
-
-# ---------------------------------------------------------------------------
-# Avatar uploads
-# ---------------------------------------------------------------------------
 
 @app.post('/api/uploads/avatar')
 async def upload_avatar(
@@ -744,13 +856,12 @@ async def upload_avatar(
 ) -> Dict[str, str]:
     ext = Path(file.filename or '').suffix.lower()
     if ext not in _ALLOWED_IMAGE_EXTS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Unsupported file type')
+        raise HTTPException(400, 'Unsupported file type')
     content = await file.read()
     if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail='File too large (max 5 MB)')
+        raise HTTPException(413, 'File too large (max 5 MB)')
     filename = f'{uuid.uuid4()}{ext}'
-    dest = AVATAR_UPLOAD_DIR / filename
-    dest.write_bytes(content)
+    (AVATAR_UPLOAD_DIR / filename).write_bytes(content)
     url = f'/api/uploads/avatars/{filename}'
     current_user.profile_picture = url
     await db.commit()
@@ -760,8 +871,8 @@ async def upload_avatar(
 @app.get('/api/uploads/avatars/{filename}')
 async def serve_avatar(filename: str) -> FileResponse:
     if '/' in filename or '\\' in filename or '..' in filename:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Invalid filename')
+        raise HTTPException(400, 'Invalid filename')
     path = AVATAR_UPLOAD_DIR / filename
     if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found')
+        raise HTTPException(404, 'Not found')
     return FileResponse(str(path))

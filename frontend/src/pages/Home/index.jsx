@@ -3,6 +3,8 @@ import { useDispatch, useSelector } from 'react-redux'
 import Sidebar from '../../components/sidebar/Sidebar'
 import ChatArea from '../../components/chat/ChatArea'
 import { fetchConversations, openConversation } from '../../store/slices/chatSlice'
+import { fetchBlockedUsers } from '../../store/slices/blockSlice'
+import { fetchStatuses } from '../../store/slices/statusSlice'
 
 export default function HomePage() {
   const dispatch = useDispatch()
@@ -12,6 +14,8 @@ export default function HomePage() {
 
   useEffect(() => {
     dispatch(fetchConversations())
+    dispatch(fetchBlockedUsers())
+    dispatch(fetchStatuses())
   }, [dispatch])
 
   return (

@@ -1,26 +1,65 @@
-/* [COMPLETE] Tailwind entry + WhatsApp-Web base styling. */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
+/* ─── Dark theme (default) ─────────────────────────────────────────────── */
+:root {
+  color-scheme: dark;
+
+  /* RGB triplets — NO hashes, space-separated */
+  --c-wa-green:            0 168 132;
+  --c-wa-green-dark:       0 128 105;
+  --c-wa-panel:            17 27 33;
+  --c-wa-panel-header:     32 44 51;
+  --c-wa-panel-input:      42 57 66;
+  --c-wa-incoming:         32 44 51;
+  --c-wa-outgoing:         0 92 75;
+  --c-wa-text:             233 237 239;
+  --c-wa-text-secondary:   134 150 160;
+  --c-wa-divider:          34 45 52;
+  --c-wa-hover:            32 44 51;
+  --c-wa-active:           42 57 66;
+  --c-wa-tick:             83 189 235;
+
+  /* Chat wallpaper */
+  --wa-chat-bg-color: #0b141a;
+  --wa-chat-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40v40H0z' fill='%230b141a'/%3E%3Ccircle cx='8' cy='8' r='1' fill='%23182229'/%3E%3Ccircle cx='28' cy='24' r='1' fill='%23182229'/%3E%3C/svg%3E");
+}
+
+/* ─── Light theme ───────────────────────────────────────────────────────── */
+.theme-light {
+  color-scheme: light;
+
+  --c-wa-green:            0 168 132;
+  --c-wa-green-dark:       0 128 105;
+  --c-wa-panel:            240 242 245;
+  --c-wa-panel-header:     240 242 245;
+  --c-wa-panel-input:      255 255 255;
+  --c-wa-incoming:         255 255 255;
+  --c-wa-outgoing:         217 253 211;
+  --c-wa-text:             17 27 33;
+  --c-wa-text-secondary:   102 119 129;
+  --c-wa-divider:          233 237 239;
+  --c-wa-hover:            245 246 246;
+  --c-wa-active:           233 237 239;
+  --c-wa-tick:             83 189 235;
+
+  --wa-chat-bg-color: #efeae2;
+  --wa-chat-bg-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40v40H0z' fill='%23efeae2'/%3E%3Ccircle cx='8' cy='8' r='1' fill='%23d9d3ca'/%3E%3Ccircle cx='28' cy='24' r='1' fill='%23d9d3ca'/%3E%3C/svg%3E");
+}
 
 html, body, #root { height: 100%; margin: 0; }
 body {
   @apply bg-wa-panel text-wa-text font-sans antialiased;
 }
 
-/* WhatsApp chat wallpaper (subtle doodle background on the chat pane) */
+/* WhatsApp chat wallpaper */
 .wa-chat-bg {
-  background-color: #0b141a;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 0h40v40H0z' fill='%230b141a'/%3E%3Ccircle cx='8' cy='8' r='1' fill='%23182229'/%3E%3Ccircle cx='28' cy='24' r='1' fill='%23182229'/%3E%3C/svg%3E");
+  background-color: var(--wa-chat-bg-color);
+  background-image: var(--wa-chat-bg-pattern);
 }
 
 /* thin WhatsApp-style scrollbar */
 *::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-thumb { @apply bg-wa-active rounded-full; }
 *::-webkit-scrollbar-track { background: transparent; }
-
-/* message tail clip (bubble corner) */
-.bubble-tail-out::before,
-.bubble-tail-in::before { content: ''; position: absolute; top: 0; width: 8px; height: 13px; }

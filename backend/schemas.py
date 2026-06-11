@@ -37,9 +37,7 @@ class UserDto(BaseModel):
     onlineStatus: bool
     lastSeen: Optional[datetime] = None
 
-    model_config = {
-        'from_attributes': True,
-    }
+    model_config = {'from_attributes': True}
 
 
 class MessageDto(BaseModel):
@@ -55,9 +53,7 @@ class MessageDto(BaseModel):
     createdAt: datetime
     tempId: Optional[str] = None
 
-    model_config = {
-        'from_attributes': True,
-    }
+    model_config = {'from_attributes': True}
 
 
 class ConversationDto(BaseModel):
@@ -70,13 +66,12 @@ class ConversationDto(BaseModel):
     lastMessage: Optional[MessageDto] = None
     unreadCount: int
     pinned: bool
+    muted: bool = False
     otherUser: Optional[UserDto] = None
     members: Optional[List[UserDto]] = None
     groupDescription: Optional[str] = None
 
-    model_config = {
-        'from_attributes': True,
-    }
+    model_config = {'from_attributes': True}
 
 
 class AuthResponse(BaseModel):
@@ -88,3 +83,27 @@ class AuthResponse(BaseModel):
 class TokenResponse(BaseModel):
     accessToken: str
     refreshToken: str
+
+
+class StatusDto(BaseModel):
+    id: UUID
+    userId: UUID
+    username: str
+    profilePicture: Optional[str] = None
+    contentType: str
+    textContent: Optional[str] = None
+    mediaUrl: Optional[str] = None
+    bgColor: str
+    caption: Optional[str] = None
+    viewCount: int
+    viewedByMe: bool
+    expiresAt: datetime
+    createdAt: datetime
+
+
+class CreateStatusRequest(BaseModel):
+    contentType: str
+    textContent: Optional[str] = Field(default=None, max_length=700)
+    mediaUrl: Optional[str] = None
+    bgColor: Optional[str] = '#1f2c33'
+    caption: Optional[str] = Field(default=None, max_length=300)

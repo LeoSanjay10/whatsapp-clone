@@ -103,6 +103,10 @@ const chatSlice = createSlice({
         state.conversations.unshift(payload)
       }
     },
+    setConversationMuted(state, { payload: { conversationId, muted } }) {
+      const ci = state.conversations.findIndex(c => String(c.id) === String(conversationId))
+      if (ci !== -1) state.conversations[ci].muted = muted
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -138,7 +142,7 @@ const chatSlice = createSlice({
 export const {
   openConversation, setReplyingTo, clearReply,
   addOptimisticMessage, confirmMessage, receiveMessage,
-  markConversationRead, prependConversation,
+  markConversationRead, prependConversation, setConversationMuted,
 } = chatSlice.actions
 
 export default chatSlice.reducer
