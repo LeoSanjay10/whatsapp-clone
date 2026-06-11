@@ -159,6 +159,16 @@ export default function MessageBubble({ message, isGroup, searchQuery = '', onRe
             <div className="text-xs font-medium text-wa-green mb-0.5">{message.senderName}</div>
           )}
 
+          {/* Forwarded indicator */}
+          {message.isForwarded && (
+            <div className="flex items-center gap-1 mb-1 text-[11px] text-wa-text-secondary italic">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+                <path d="M14 15v4l7-7-7-7v4.1c-5 0-8.5-1.6-11-5.1 1 5 4 10 11 11z" />
+              </svg>
+              Forwarded
+            </div>
+          )}
+
           {/* Reply preview */}
           {message.replyToId && message.replyToSenderName && (
             <ReplyPreview

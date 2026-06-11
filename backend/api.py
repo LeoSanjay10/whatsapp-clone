@@ -120,7 +120,9 @@ def message_to_dto(
         type=message.type, status=message.status, replyToId=message.reply_to_id,
         replyToContent=reply_content, replyToSenderName=reply_sender, replyToType=reply_type,
         starred=starred,
-        edited=message.edited, createdAt=message.created_at, tempId=temp_id,
+        edited=message.edited,
+        isForwarded=bool(getattr(message, 'is_forwarded', False)),
+        createdAt=message.created_at, tempId=temp_id,
     )
 
 
@@ -631,6 +633,7 @@ async def send_message(
     message_type = body.get('type', 'text')
     temp_id = body.get('tempId')
     reply_to_id = body.get('replyToId')
+    is_forwarded = bool(body.get('isForwarded', False))
 
     reply_to_uuid = uuid.UUID(str(reply_to_id)) if reply_to_id else None
 
@@ -649,6 +652,7 @@ async def send_message(
         type=message_type,
         status='sent',
         reply_to_id=reply_to_uuid,
+        is_forwarded=is_forwarded,
     )
     db.add(message)
     conversation = await db.get(Conversation, conversation_id)
@@ -674,7 +678,9 @@ async def send_message(
         replyToId=message.reply_to_id,
         replyToContent=dto.replyToContent, replyToSenderName=dto.replyToSenderName,
         replyToType=dto.replyToType,
-        edited=message.edited, createdAt=message.created_at, tempId=temp_id,
+        edited=message.edited,
+        isForwarded=is_forwarded,
+        createdAt=message.created_at, tempId=temp_id,
     )
 
     await broker.broadcast(
@@ -690,6 +696,7 @@ async def send_message(
                 'replyToSenderName': dto.replyToSenderName,
                 'replyToType': dto.replyToType,
                 'edited': dto.edited,
+                'isForwarded': dto.isForwarded,
                 'createdAt': dto.createdAt.isoformat() + 'Z',
                 'tempId': dto.tempId,
             },

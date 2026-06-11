@@ -129,6 +129,7 @@ class Message(Base):
     status = Column(String(10), nullable=False, default='sent')
     reply_to_id = Column(GUID(), ForeignKey('messages.id'), nullable=True)
     edited = Column(Boolean, nullable=False, default=False)
+    is_forwarded = Column(Boolean, nullable=False, default=False)
     deleted_for_everyone = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 

@@ -26,21 +26,32 @@ function formatDuration(secs) {
 // Single participant video/audio tile
 function ParticipantTile({ participant, stream, isLocal, isVideo }) {
   const videoRef = useRef(null)
+  const audioRef = useRef(null)
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream
-    }
+    if (videoRef.current && stream) videoRef.current.srcObject = stream
   }, [stream])
+
+  // Dedicated audio element for all remote participants — covers both audio and video calls.
+  // The <video> element is muted so audio never doubles.
+  useEffect(() => {
+    if (!isLocal && audioRef.current && stream) {
+      audioRef.current.srcObject = stream
+      audioRef.current.play().catch(() => {})
+    }
+  }, [stream, isLocal])
 
   return (
     <div className="relative flex-1 min-w-0 min-h-0 bg-[#1a1a2e] rounded-xl overflow-hidden flex items-center justify-center">
+      {/* Remote audio — hidden, always playing for non-local tiles */}
+      {!isLocal && <audio ref={audioRef} autoPlay hidden />}
+
       {isVideo && stream ? (
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          muted={isLocal}
+          muted  // audio handled by <audio> above; local is muted anyway
           className={`w-full h-full object-cover ${isLocal ? 'scale-x-[-1]' : ''}`}
         />
       ) : (

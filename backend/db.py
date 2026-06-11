@@ -33,6 +33,7 @@ async def init_db() -> None:
             for stmt in [
                 'ALTER TABLE groups ADD COLUMN description TEXT',
                 'ALTER TABLE groups ADD COLUMN avatar VARCHAR(512)',
+                'ALTER TABLE messages ADD COLUMN is_forwarded BOOLEAN NOT NULL DEFAULT 0',
             ]:
                 try:
                     await connection.execute(text(stmt))

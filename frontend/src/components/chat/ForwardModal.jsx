@@ -28,7 +28,7 @@ export default function ForwardModal({ message, onClose }) {
   const handleForward = async () => {
     if (!selected.size || sending) return
     setSending(true)
-    const body = { content: message.content, type: message.type || 'text' }
+    const body = { content: message.content, type: message.type || 'text', isForwarded: true }
     await Promise.all([...selected].map((convId) => chatService.sendMessage(convId, body).catch(() => {})))
     setDone(true)
     setTimeout(onClose, 800)

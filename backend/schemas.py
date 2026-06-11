@@ -54,6 +54,7 @@ class MessageDto(BaseModel):
     replyToType: Optional[str] = None
     starred: bool = False
     edited: bool
+    isForwarded: bool = False
     createdAt: datetime
     tempId: Optional[str] = None
 
